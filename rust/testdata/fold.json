@@ -1,0 +1,10 @@
+{
+  "P": { "width": 20, "ply": 0.75, "sheetW": 96, "sheetH": 48, "margin": 0.5, "spacing": 0.375, "res": 0.25,
+         "rot": "180", "stagger": 2, "stagDist": 4, "maxLen": 0, "snap": 0.25, "maxSeg": 6 },
+  "shapes": [
+    { "id": 1, "name": "Fold", "kind": "ribbon", "mode": "rounded", "radius": 5, "t": 1.5, "closed": false,
+      "cap": "flat", "segs": 1, "seamMode": "even", "z0": 0, "z1": null,
+      "pts": [[46,1],[0,1],[0,15],[44,15],[44,8],[14,8]] }
+  ],
+  "nid": 2
+}

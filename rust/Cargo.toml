@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/tablelam-core", "crates/tablelam-nest", "crates/tablelam-cli", "crates/tablelam-app"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+
+[profile.release]
+opt-level = 3
+debug = false
+
+# Tests run geometry-heavy code; optimise dependencies even in dev builds.
+[profile.dev.package."*"]
+opt-level = 3
