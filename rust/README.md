@@ -1,6 +1,6 @@
 # tablelam (Rust)
 
-Bent-lamination table planner. Port of `../js-prototype/` (which can be deleted once this replaces it).
+Bent-lamination table planner (ported from an earlier JS prototype, still in git history before the "Remove JS prototype" commit).
 
 ```
 crates/tablelam-core   design model (reads the JS prototype's JSON), ribbon geometry, seams, layer slicing, SVG export, nest validator
