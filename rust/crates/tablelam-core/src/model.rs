@@ -102,6 +102,12 @@ pub struct Design {
     pub params: Params,
     pub shapes: Vec<Shape>,
     pub nid: u32,
+    /// Named variants of this shape (settings + saved nest results).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub scenarios: Vec<crate::scenario::Scenario>,
+    /// Id of the scenario the live settings are bound to.
+    #[serde(rename = "activeScenario", skip_serializing_if = "Option::is_none")]
+    pub active_scenario: Option<u32>,
 }
 
 impl Design {

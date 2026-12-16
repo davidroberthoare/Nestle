@@ -63,28 +63,28 @@ impl App {
                 if ui.add_enabled(have, egui::Button::new("Export sheets as SVG…")).clicked() {
                     ui.close();
                     if let (Some(s), Some(p)) = (&self.solved, rfd::FileDialog::new().add_filter("SVG", &["svg"]).set_file_name("sheets.svg").save_file()) {
-                        self.msg = save_text(&p, &sheets_svg(&s.res.layers, &s.res.nest, &s.res.design.params));
+                        self.msg = save_text(&p, &sheets_svg(&s.layers, &s.nest, &s.design.params));
                     }
                 }
                 if ui.add_enabled(have, egui::Button::new("Export all sheets as DXF…")).clicked() {
                     ui.close();
                     if let (Some(s), Some(p)) = (&self.solved, rfd::FileDialog::new().add_filter("DXF", &["dxf"]).set_file_name("sheets.dxf").save_file()) {
-                        self.msg = save_text(&p, &sheets_dxf(&s.res.layers, &s.res.nest, &s.res.design.params, None));
+                        self.msg = save_text(&p, &sheets_dxf(&s.layers, &s.nest, &s.design.params, None));
                     }
                 }
                 if let Some(s) = &self.solved {
-                    for i in 0..s.res.nest.sheets.len() {
+                    for i in 0..s.nest.sheets.len() {
                         if ui.button(format!("Export sheet {} as DXF…", i + 1)).clicked() {
                             ui.close();
                             if let Some(p) = rfd::FileDialog::new().add_filter("DXF", &["dxf"]).set_file_name(format!("sheet{}.dxf", i + 1)).save_file() {
-                                self.msg = save_text(&p, &sheets_dxf(&s.res.layers, &s.res.nest, &s.res.design.params, Some(i)));
+                                self.msg = save_text(&p, &sheets_dxf(&s.layers, &s.nest, &s.design.params, Some(i)));
                             }
                         }
                     }
                 }
             });
             ui.separator();
-            for (v, n) in [(View::Profile, "Profile"), (View::Sheets, "Sheets")] {
+            for (v, n) in [(View::Profile, "Profile"), (View::Sheets, "Sheets"), (View::Scenarios, "Scenarios")] {
                 if ui.selectable_label(self.view == v, n).clicked() { self.view = v; }
             }
             if ui.button("Fit view").clicked() { self.cams[self.view as usize] = None; }
@@ -261,16 +261,16 @@ impl App {
             ui.weak("Nothing nested yet. Press Nest (top bar).");
             return;
         };
-        let p = &s.res.design.params;
+        let p = &s.design.params;
         if s.stale { ui.colored_label(egui::Color32::from_rgb(190, 90, 0), "⚠ Design changed since this result. Nest again."); }
-        ui.label(RichText::new(format!("{:.2} sheets", s.res.nest.fractional_sheets(p))).heading());
-        ui.label(format!("{} × {}\" sheets used: {} · {} parts · {:.0}s", p.sheet_w, p.sheet_h, s.res.nest.sheets.len(), s.res.nest.part_count(), s.secs));
-        ui.label(format!("{} · {} distinct part shapes", if s.res.grouped { "Identical parts grouped" } else { "Parts not grouped" }, tablelam_nest::distinct_parts(&s.res.layers)));
-        if !s.res.nest.unplaced.is_empty() { ui.colored_label(egui::Color32::RED, format!("{} parts do not fit the sheet at all", s.res.nest.unplaced.len())); }
+        ui.label(RichText::new(format!("{:.2} sheets", s.nest.fractional_sheets(p))).heading());
+        ui.label(format!("{} × {}\" sheets used: {} · {} parts · {:.0}s", p.sheet_w, p.sheet_h, s.nest.sheets.len(), s.nest.part_count(), s.secs));
+        ui.label(format!("{} · {} distinct part shapes", if s.grouped { "Identical parts grouped" } else { "Parts not grouped" }, tablelam_nest::distinct_parts(&s.layers)));
+        if !s.nest.unplaced.is_empty() { ui.colored_label(egui::Color32::RED, format!("{} parts do not fit the sheet at all", s.nest.unplaced.len())); }
         let v = &s.validation;
         if v.ok() { ui.colored_label(egui::Color32::from_rgb(30, 130, 50), format!("✔ Verified: no overlaps, all inside margins, closest gap {:.3}\"", v.min_gap)); }
         else { ui.colored_label(egui::Color32::RED, format!("✘ {} overlaps, {} out of bounds", v.overlapping_pairs, v.out_of_bounds)); }
-        for (i, sh) in s.res.nest.sheets.iter().enumerate() {
+        for (i, sh) in s.nest.sheets.iter().enumerate() {
             ui.label(format!("Sheet {}: {} parts, {:.1}\" of {:.1}\" used", i + 1, sh.items.len(), sh.used_len, p.sheet_w - 2.0 * p.margin));
         }
         ui.add_space(6.0);
@@ -283,12 +283,12 @@ impl App {
         ui.weak("screen = fast estimate (sheets); final = full nest (sheets). Lower is better.");
         egui::Grid::new("rows").striped(true).num_columns(5).show(ui, |ui| {
             ui.label(RichText::new("Settings").strong()); ui.label(RichText::new("Parts").strong()); ui.label(RichText::new("Screen").strong()); ui.label(RichText::new("Final").strong()); ui.label(RichText::new("Grouped").strong()); ui.end_row();
-            for r in s.res.rows.iter().take(30) {
-                let best = r.cfg == s.res.best;
+            for r in s.rows.iter().take(30) {
+                let best = r.best;
                 let t = |x: String| if best { RichText::new(x).strong() } else { RichText::new(x) };
                 ui.label(t(format!("{}{}", if best { "★ " } else { "" }, r.label)));
                 ui.label(t(r.parts.to_string()));
-                ui.label(t(format!("{:.2}", r.est_sheets)));
+                ui.label(t(format!("{:.2}", r.screen)));
                 ui.label(t(r.final_sheets.map_or("–".into(), |f| format!("{f:.2}"))));
                 ui.label(t(r.grouped_sheets.map_or("–".into(), |f| format!("{f:.2}"))));
                 ui.end_row();
@@ -299,7 +299,7 @@ impl App {
 
     fn lock_in(&mut self) {
         let Some(s) = &mut self.solved else { return };
-        let r = &s.res.design;
+        let r = &s.design;
         let d = &mut self.design;
         if d.params.auto_max_len { d.params.max_len = r.params.max_len; }
         if d.params.auto_rot { d.params.rot = r.params.rot.clone(); }
@@ -312,6 +312,7 @@ impl App {
         let stale = s.stale;
         self.changed();
         if let Some(s) = &mut self.solved { s.stale = stale; }
+        self.set_active_result_stale(stale);
         self.msg = "Locked in the optimizer's choices as manual settings".into();
     }
 }

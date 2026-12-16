@@ -4,23 +4,11 @@ use eframe::egui::{self, Color32, Context, Pos2};
 use std::path::PathBuf;
 use tablelam_core::layers::{slice, ribbon_outline, Layers};
 use tablelam_core::model::{Design, Kind};
-use tablelam_core::nest::{validate, Validation};
 use tablelam_core::Pt;
-use tablelam_nest::optimize::OptResult;
+use crate::solved::Solved;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum View { Profile = 0, Sheets = 1 }
-
-pub struct SheetGeo { pub tri: Tri, pub rings: Vec<Vec<Pt>>, pub layer: usize }
-
-pub struct Solved {
-    pub res: OptResult,
-    pub geo: Vec<Vec<SheetGeo>>,
-    pub validation: Validation,
-    /// The design was edited after this result was computed.
-    pub stale: bool,
-    pub secs: f32,
-}
+pub enum View { Profile = 0, Sheets = 1, Scenarios = 2 }
 
 pub struct ProfileGeo { pub id: u32, pub polys: Vec<(Tri, Vec<Vec<Pt>>)> }
 
@@ -33,6 +21,14 @@ pub struct Script {
     pub ran: bool,
     pub shot_sent: bool,
     pub ready_frames: u32,
+    /// Headless hooks for scenarios: create a new scenario, turn all Auto off, name it, save the design file.
+    pub new_scn: bool,
+    pub none_auto: bool,
+    pub name: Option<String>,
+    pub scenario: Option<usize>,
+    pub save: Option<PathBuf>,
+    pub setup_done: bool,
+    pub saved: bool,
 }
 
 pub struct App {
@@ -41,7 +37,7 @@ pub struct App {
     pub layers: Layers,
     pub profile: Vec<ProfileGeo>,
     pub view: View,
-    pub cams: [Option<Camera>; 2],
+    pub cams: [Option<Camera>; 3],
     pub sel: usize,
     pub drag: Option<(usize, usize)>,
     pub solved: Option<Solved>,
@@ -59,6 +55,8 @@ pub struct App {
     pub show_center: bool,
     pub script: Script,
     pub frame: u32,
+    pub renaming: bool,
+    pub confirm_delete: Option<usize>,
 }
 
 impl App {
@@ -72,10 +70,15 @@ impl App {
         while i < args.len() {
             match args[i].as_str() {
                 "--open" => { i += 1; if let Some(f) = args.get(i) { if let Ok(txt) = std::fs::read_to_string(f) { if let Ok(d) = Design::from_json(&txt) { design = d; path = Some(PathBuf::from(f)); } } } }
-                "--view" => { i += 1; view = match args.get(i).map(|s| s.as_str()) { Some("sheets") => View::Sheets, _ => View::Profile }; }
+                "--view" => { i += 1; view = match args.get(i).map(|s| s.as_str()) { Some("sheets") => View::Sheets, Some("scenarios") => View::Scenarios, _ => View::Profile }; }
                 "--secs" => { i += 1; secs = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(20); }
                 "--shot" => { i += 1; script.shot = args.get(i).map(PathBuf::from); }
                 "--run" => script.run = true,
+                "--new-scenario" => script.new_scn = true,
+                "--none-auto" => script.none_auto = true,
+                "--scenario" => { i += 1; script.scenario = args.get(i).and_then(|s| s.parse().ok()); }
+                "--name" => { i += 1; script.name = args.get(i).cloned(); }
+                "--save" => { i += 1; script.save = args.get(i).map(PathBuf::from); }
                 "--auto-all" => script.auto_all = true,
                 _ => {}
             }
@@ -84,9 +87,9 @@ impl App {
         if script.auto_all { set_all_auto(&mut design, true); }
         let layers = slice(&design);
         let mut app = App {
-            design, path, layers, profile: vec![], view, cams: [None; 2], sel: 0, drag: None,
+            design, path, layers, profile: vec![], view, cams: [None; 3], sel: 0, drag: None,
             solved: None, job: None, secs, finalists: 3, part_penalty: 0.001, group: 4, group_tol: 0.08, msg: "Ready".into(), cursor: None,
-            show_seams: true, seam_drag: None, show_center: true, script, frame: 0,
+            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None,
         };
         app.rebuild_profile();
         app
@@ -96,8 +99,12 @@ impl App {
         self.design = d;
         self.sel = 0;
         self.solved = None;
-        self.cams = [None; 2];
-        self.changed();
+        self.cams = [None; 3];
+        self.renaming = false;
+        match self.active_idx().or(if self.design.scenarios.is_empty() { None } else { Some(0) }) {
+            Some(i) => self.activate(i),
+            None => { self.design.active_scenario = None; self.layers = slice(&self.design); self.rebuild_profile(); }
+        }
     }
 
     pub fn rebuild_profile(&mut self) {
@@ -112,6 +119,7 @@ impl App {
         self.layers = slice(&self.design);
         self.rebuild_profile();
         if let Some(s) = &mut self.solved { s.stale = true; }
+        self.sync_active(true);
         self.sel = self.sel.min(self.design.shapes.len().saturating_sub(1));
     }
 
@@ -143,18 +151,10 @@ impl App {
             let secs = self.job.take().map_or(0.0, |j| j.started.elapsed().as_secs_f32());
             match r {
                 Ok(res) => {
-                    let res = *res;
-                    let geo = res.nest.sheets.iter().map(|sh| sh.items.iter().map(|it| {
-                        let outer = it.outer(&res.layers);
-                        let holes = it.holes(&res.layers);
-                        let tri = canvas::tessellate(&outer, &holes);
-                        let mut rings = vec![outer];
-                        rings.extend(holes);
-                        SheetGeo { tri, rings, layer: it.layer }
-                    }).collect()).collect();
-                    let validation = validate(&res.layers, &res.nest, &res.design.params);
-                    self.msg = format!("Done in {secs:.0}s: {} sheets ({:.2} fractional), {} parts", res.nest.sheets.len(), res.nest.fractional_sheets(&res.design.params), res.nest.part_count());
-                    self.solved = Some(Solved { res, geo, validation, stale: false, secs });
+                    let solved = Solved::from_opt(*res, secs);
+                    self.msg = format!("Done in {secs:.0}s: {} sheets ({:.2} fractional), {} parts", solved.nest.sheets.len(), solved.nest.fractional_sheets(&solved.design.params), solved.nest.part_count());
+                    self.solved = Some(solved);
+                    self.store_result_in_scenario();
                     self.view = View::Sheets;
                     self.cams[View::Sheets as usize] = None;
                 }
@@ -165,6 +165,21 @@ impl App {
 
     fn script_step(&mut self, ctx: &Context) {
         self.frame += 1;
+        if self.frame == 2 && !self.script.setup_done {
+            self.script.setup_done = true;
+            if let Some(n) = self.script.scenario { self.activate(n); }
+            if self.script.new_scn { self.new_scenario(false); }
+            if self.script.none_auto { set_all_auto(&mut self.design, false); self.changed(); }
+        }
+        if let (true, Some(n), Some(i)) = (self.script.setup_done, self.script.name.clone(), self.active_idx()) { if self.design.scenarios[i].name != n { self.design.scenarios[i].name = n; } self.script.name = None; }
+        if let Some(p) = self.script.save.clone() {
+            let idle = self.job.is_none() && (!self.script.run || self.solved.is_some());
+            if idle && self.frame > 6 && !self.script.saved {
+                self.script.saved = true;
+                self.sync_active(false);
+                let _ = std::fs::write(&p, serde_json::to_string_pretty(&self.design).unwrap_or_default());
+            }
+        }
         if self.script.run && !self.script.ran && self.frame == 3 { self.script.ran = true; self.start_job(ctx); }
         if let Some(path) = self.script.shot.clone() {
             let idle = self.job.is_none() && (!self.script.run || self.solved.is_some());
@@ -228,6 +243,7 @@ impl eframe::App for App {
         self.poll_job(&ctx);
         self.script_step(&ctx);
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui, &ctx));
+        egui::Panel::top("scen").show(ui, |ui| self.scenario_strip(ui));
         egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
         egui::Panel::left("left").default_size(310.0).resizable(true).show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| self.left_panel(ui));
@@ -240,7 +256,10 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| match self.view {
             View::Profile => self.view_profile(ui),
             View::Sheets => self.view_sheets(ui),
+            View::Scenarios => self.view_scenarios(ui),
         });
+        self.sync_nest_cfg();
+        self.delete_dialog(&ctx);
         self.busy_overlay(&ctx);
     }
 }

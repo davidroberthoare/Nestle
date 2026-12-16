@@ -18,5 +18,5 @@ pub fn example(i: usize) -> Design {
         _ => vec![ribbon(1, "Zig-zag", &[[0.0, 0.0], [12.0, 16.0], [26.0, 4.0], [40.0, 16.0], [52.0, 0.0]], Mode::Sharp, 5.0, 1.5, false)],
     };
     let nid = shapes.len() as u32 + 1;
-    Design { params: Params::default(), shapes, nid }
+    Design { params: Params::default(), shapes, nid, ..Default::default() }
 }

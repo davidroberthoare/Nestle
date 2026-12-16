@@ -3,6 +3,8 @@ mod canvas;
 mod examples;
 mod jobs;
 mod panels;
+mod scenarios;
+mod solved;
 mod views;
 
 fn main() -> eframe::Result<()> {

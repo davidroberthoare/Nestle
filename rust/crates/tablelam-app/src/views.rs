@@ -56,7 +56,7 @@ impl App {
             }
         }
         // seams: use the optimizer's resolved design when it matches, else the manual values
-        let d = match &self.solved { Some(s) if !s.stale => &s.res.design, _ => &self.design };
+        let d = match &self.solved { Some(s) if !s.stale => &s.design, _ => &self.design };
         if self.show_seams {
             let n = d.params.stagger.clamp(1, 6);
             for sh in d.ribbons() {
@@ -198,8 +198,8 @@ impl App {
             painter.text(resp.rect.center(), Align2::CENTER_CENTER, "No result yet.\nPress ▶ Nest in the top bar.", FontId::proportional(18.0), Color32::from_gray(130));
             return;
         };
-        let p = s.res.design.params.clone();
-        let ns = s.res.nest.sheets.len().max(1);
+        let p = s.design.params.clone();
+        let ns = s.nest.sheets.len().max(1);
         let gap = 10.0;
         let bb = (-2.0, -((ns - 1) as f64) * (p.sheet_h + gap) - 6.0, p.sheet_w + 2.0, p.sheet_h + 6.0);
         let vi = View::Sheets as usize;
@@ -213,7 +213,7 @@ impl App {
         }
         if resp.dragged() { cam.origin += resp.drag_delta(); }
         painter.rect_filled(resp.rect, 0.0, Color32::from_gray(238));
-        for (i, sh) in s.res.nest.sheets.iter().enumerate() {
+        for (i, sh) in s.nest.sheets.iter().enumerate() {
             let oy = -(i as f64) * (p.sheet_h + gap);
             let r = Rect::from_two_pos(cam.w2s([0.0, oy]), cam.w2s([p.sheet_w, oy + p.sheet_h]));
             painter.rect_filled(r, 0.0, Color32::WHITE);

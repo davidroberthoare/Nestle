@@ -9,5 +9,6 @@ pub mod export;
 pub mod layers;
 pub mod model;
 pub mod nest;
+pub mod scenario;
 
 pub type Pt = [f64; 2];
