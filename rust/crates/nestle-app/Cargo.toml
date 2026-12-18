@@ -1,15 +1,15 @@
 [package]
-name = "tablelam-app"
+name = "nestle-app"
 edition.workspace = true
 version.workspace = true
 
 [[bin]]
-name = "tablelam-app"
+name = "nestle-app"
 path = "src/main.rs"
 
 [dependencies]
-tablelam-core = { path = "../tablelam-core" }
-tablelam-nest = { path = "../tablelam-nest" }
+nestle-core = { path = "../nestle-core" }
+nestle-nest = { path = "../nestle-nest" }
 eframe = { version = "0.38", features = ["persistence"] }
 earcutr = "0.4"
 rfd = "0.18"

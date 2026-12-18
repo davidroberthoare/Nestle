@@ -1,12 +1,12 @@
 //! The result shown in the Sheets view: either fresh from the optimizer or restored from a saved scenario.
 
 use crate::canvas::{self, Tri};
-use tablelam_core::layers::{slice, BBox, Layers};
-use tablelam_core::model::Design;
-use tablelam_core::nest::{validate, NestResult, Validation};
-use tablelam_core::scenario::{SavedResult, SavedRow, Stats};
-use tablelam_core::Pt;
-use tablelam_nest::optimize::OptResult;
+use nestle_core::layers::{slice, BBox, Layers};
+use nestle_core::model::Design;
+use nestle_core::nest::{validate, NestResult, Validation};
+use nestle_core::scenario::{SavedResult, SavedRow, Stats};
+use nestle_core::Pt;
+use nestle_nest::optimize::OptResult;
 
 pub struct SheetGeo { pub tri: Tri, pub rings: Vec<Vec<Pt>>, pub layer: usize }
 
@@ -51,7 +51,7 @@ impl Solved {
 
     /// Rebuild from a saved result against the live shape. None if the shape was edited since (placements no longer apply).
     pub fn from_saved(saved: &SavedResult, live: &Design) -> Option<Self> {
-        if saved.geom_hash != tablelam_core::scenario::geom_hash(live) { return None; }
+        if saved.geom_hash != nestle_core::scenario::geom_hash(live) { return None; }
         let design = saved.resolved_design(live);
         let layers = slice(&design);
         let margin = design.params.margin;
@@ -73,7 +73,7 @@ impl Solved {
             sheets: self.nest.sheets.len(),
             fractional: self.nest.fractional_sheets(p),
             parts: self.nest.part_count(),
-            distinct: tablelam_nest::distinct_parts(&self.layers),
+            distinct: nestle_nest::distinct_parts(&self.layers),
             grouped: self.grouped,
             valid: v.ok(),
             min_gap: if v.min_gap.is_finite() { v.min_gap } else { -1.0 },

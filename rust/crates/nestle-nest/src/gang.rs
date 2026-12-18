@@ -12,9 +12,9 @@ use i_overlay::mesh::float::outline::offset::OutlineOffset;
 use i_overlay::mesh::float::style::{LineJoin, OutlineStyle};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use tablelam_core::layers::{ring_area, BBox, Layers};
-use tablelam_core::model::Params;
-use tablelam_core::Pt;
+use nestle_core::layers::{ring_area, BBox, Layers};
+use nestle_core::model::Params;
+use nestle_core::Pt;
 
 /// A rigid set of parts nested as one item. Member offsets are in the piece's own coordinate frame;
 /// `ring` is the outline in that same frame.
@@ -123,12 +123,12 @@ pub(crate) fn make_units(layers: &Layers, items: &[Item], p: &Params, gang: usiz
             if let Some(ring) = close(&copies, p.spacing) {
                 let b = BBox::of(ring.iter());
                 let eff = ring_area(&ring).abs() / (g as f64 * pc.area());
-                let fits = tablelam_core::nest::rotation_set(&p.rot).iter().any(|&a| {
-                    let rb = BBox::of(ring.iter().map(|&q| tablelam_core::nest::rotate(q, a)).collect::<Vec<_>>().iter());
+                let fits = nestle_core::nest::rotation_set(&p.rot).iter().any(|&a| {
+                    let rb = BBox::of(ring.iter().map(|&q| nestle_core::nest::rotate(q, a)).collect::<Vec<_>>().iter());
                     rb.w() <= usable_w * 0.95 && rb.h() <= strip_h * 0.45
                 });
                 let _ = b;
-                if fits && eff < std::env::var("TABLELAM_EFF").ok().and_then(|v| v.parse().ok()).unwrap_or(1.7) {
+                if fits && eff < std::env::var("NESTLE_EFF").ok().and_then(|v| v.parse().ok()).unwrap_or(1.7) {
                     rings.insert(g, Unit { members: (0..g).map(|j| (its[0], [v[0] * j as f64, v[1] * j as f64])).collect(), ring });
                     break;
                 }

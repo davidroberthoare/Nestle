@@ -27,10 +27,10 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tablelam_core::layers::{BBox, Layers};
-use tablelam_core::model::Params;
-use tablelam_core::nest::{rotate, rotation_set, NestResult, Placement, SheetLayout};
-use tablelam_core::Pt;
+use nestle_core::layers::{BBox, Layers};
+use nestle_core::model::Params;
+use nestle_core::nest::{rotate, rotation_set, NestResult, Placement, SheetLayout};
+use nestle_core::Pt;
 
 /// Work in hundredths of an inch: keeps f32 coordinates well inside precision for a 96" sheet.
 const SCALE: f64 = 100.0;
@@ -92,7 +92,7 @@ impl SolutionListener for Listener<'_> {
     fn report_compression_progress(&mut self, _shrink: f32) { (self.cb)(None); }
 }
 
-fn geom_key(pc: &tablelam_core::layers::Piece) -> Vec<i64> {
+fn geom_key(pc: &nestle_core::layers::Piece) -> Vec<i64> {
     pc.outer.iter().chain(pc.holes.iter().flatten()).flat_map(|p| [(p[0] * 1e4).round() as i64, (p[1] * 1e4).round() as i64]).collect()
 }
 
@@ -152,7 +152,7 @@ fn build(layers: &Layers, items: &[Item], strip_h: f64, p: &Params, workers: usi
     config.expl_cfg.separator_config.n_workers = workers;
     config.cmpr_cfg.separator_config.n_workers = workers;
     let ext = ExtSPInstance {
-        name: "tablelam".into(),
+        name: "nestle".into(),
         min_item_separation: (p.spacing * SCALE) as f32,
         items: ext_items,
         strip_height: (strip_h * SCALE) as f32,
@@ -304,7 +304,7 @@ pub fn nest(layers: &Layers, p: &Params, opt: &NestOptions, progress: &mut dyn F
     let spill: Vec<Item> = unassigned.iter().map(|q| q.it).chain(carry.iter().copied()).collect();
     let tf = std::time::Instant::now();
     let left = fill::fill(layers, p, &mut result.sheets, &spill, &opt.cancel);
-    if std::env::var("TABLELAM_DEBUG").is_ok() { eprintln!("fill1: {} spill -> {} left in {:.1}s", spill.len(), left.len(), tf.elapsed().as_secs_f32()); }
+    if std::env::var("NESTLE_DEBUG").is_ok() { eprintln!("fill1: {} spill -> {} left in {:.1}s", spill.len(), left.len(), tf.elapsed().as_secs_f32()); }
     if opt.cancel.load(Ordering::Relaxed) { bail!("cancelled"); }
     let mut remaining: Vec<(Item, f64)> = left.iter().map(|&i| (i, mid.get(&i).copied().unwrap_or(0.0))).collect();
     remaining.sort_by(|x, y| x.1.partial_cmp(&y.1).unwrap());
@@ -353,7 +353,7 @@ pub fn nest(layers: &Layers, p: &Params, opt: &NestOptions, progress: &mut dyn F
         let its: Vec<Item> = last.items.iter().map(|q| Item { layer: q.layer, piece: q.piece }).collect();
         let tf = std::time::Instant::now();
         let left = fill::fill(layers, p, &mut result.sheets, &its, &opt.cancel);
-        if std::env::var("TABLELAM_DEBUG").is_ok() { eprintln!("fill2: {} -> {} left in {:.1}s", its.len(), left.len(), tf.elapsed().as_secs_f32()); }
+        if std::env::var("NESTLE_DEBUG").is_ok() { eprintln!("fill2: {} -> {} left in {:.1}s", its.len(), left.len(), tf.elapsed().as_secs_f32()); }
         let keep: std::collections::HashSet<Item> = left.into_iter().collect();
         last.items.retain(|q| keep.contains(&Item { layer: q.layer, piece: q.piece }));
         if !last.items.is_empty() { result.sheets.push(finish_sheet(layers, std::mem::take(&mut last.items), 0.0 + p.margin)); }

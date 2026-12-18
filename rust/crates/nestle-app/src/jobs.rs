@@ -4,9 +4,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tablelam_core::model::Design;
-use tablelam_nest::optimize::{optimize, OptOptions, OptResult};
-use tablelam_nest::{NestOptions, Progress};
+use nestle_core::model::Design;
+use nestle_nest::optimize::{optimize, OptOptions, OptResult};
+use nestle_nest::{NestOptions, Progress};
 
 pub enum Msg {
     Progress(Progress),

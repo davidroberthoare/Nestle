@@ -9,8 +9,8 @@ mod views;
 
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1500.0, 920.0]).with_title("Tablelam"),
+        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1500.0, 920.0]).with_title("Nestle"),
         ..Default::default()
     };
-    eframe::run_native("Tablelam", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+    eframe::run_native("Nestle", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
 }

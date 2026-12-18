@@ -1,7 +1,7 @@
 //! Camera, grid and polygon tessellation helpers shared by all views.
 
 use eframe::egui::{self, Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke};
-use tablelam_core::Pt;
+use nestle_core::Pt;
 
 /// World (inches, y up) <-> screen.
 #[derive(Clone, Copy, Debug)]

@@ -3,9 +3,9 @@
 use crate::app::{App, View};
 use crate::solved::Solved;
 use eframe::egui::{self, Color32, RichText, Ui};
-use tablelam_core::layers::slice;
-use tablelam_core::model::{Params, SeamMode};
-use tablelam_core::scenario::{geom_hash, NestCfg, Scenario, SeamCfg};
+use nestle_core::layers::slice;
+use nestle_core::model::{Params, SeamMode};
+use nestle_core::scenario::{geom_hash, NestCfg, Scenario, SeamCfg};
 
 /// One-line description of a scenario's settings.
 pub fn summarize(p: &Params, seams: &[SeamCfg], rib_ids: &[u32]) -> String {
@@ -38,7 +38,7 @@ impl App {
     pub fn sync_active(&mut self, mark_stale: bool) {
         let Some(i) = self.active_idx() else { return };
         let cfg = self.nest_cfg();
-        let (params, seams) = (self.design.params.clone(), tablelam_core::scenario::capture_seams(&self.design));
+        let (params, seams) = (self.design.params.clone(), nestle_core::scenario::capture_seams(&self.design));
         let sc = &mut self.design.scenarios[i];
         sc.params = params;
         sc.seams = seams;

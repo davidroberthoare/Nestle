@@ -1,8 +1,8 @@
 use crate::app::{set_all_auto, App, View};
 use eframe::egui::{self, Context, RichText, Ui};
-use tablelam_core::centerline::PathInfo;
-use tablelam_core::export::{sheets_dxf, sheets_svg};
-use tablelam_core::model::{Cap, Design, Kind, Mode, SeamMode, Shape};
+use nestle_core::centerline::PathInfo;
+use nestle_core::export::{sheets_dxf, sheets_svg};
+use nestle_core::model::{Cap, Design, Kind, Mode, SeamMode, Shape};
 
 fn dv(ui: &mut Ui, v: &mut f64, speed: f64, range: std::ops::RangeInclusive<f64>, suffix: &str) -> bool {
     ui.add(egui::DragValue::new(v).speed(speed).range(range).suffix(suffix)).changed()
@@ -205,7 +205,7 @@ impl App {
                     // start from the layout that was active, so it can be tweaked by hand
                     let mut t = s.clone();
                     t.seam_mode = prev_mode;
-                    s.seams = tablelam_core::centerline::seam_distances(&t, 0, &params_full);
+                    s.seams = nestle_core::centerline::seam_distances(&t, 0, &params_full);
                 }
                 auto = false;
                 ui.horizontal(|ui| {
@@ -265,7 +265,7 @@ impl App {
         if s.stale { ui.colored_label(egui::Color32::from_rgb(190, 90, 0), "⚠ Design changed since this result. Nest again."); }
         ui.label(RichText::new(format!("{:.2} sheets", s.nest.fractional_sheets(p))).heading());
         ui.label(format!("{} × {}\" sheets used: {} · {} parts · {:.0}s", p.sheet_w, p.sheet_h, s.nest.sheets.len(), s.nest.part_count(), s.secs));
-        ui.label(format!("{} · {} distinct part shapes", if s.grouped { "Identical parts grouped" } else { "Parts not grouped" }, tablelam_nest::distinct_parts(&s.layers)));
+        ui.label(format!("{} · {} distinct part shapes", if s.grouped { "Identical parts grouped" } else { "Parts not grouped" }, nestle_nest::distinct_parts(&s.layers)));
         if !s.nest.unplaced.is_empty() { ui.colored_label(egui::Color32::RED, format!("{} parts do not fit the sheet at all", s.nest.unplaced.len())); }
         let v = &s.validation;
         if v.ok() { ui.colored_label(egui::Color32::from_rgb(30, 130, 50), format!("✔ Verified: no overlaps, all inside margins, closest gap {:.3}\"", v.min_gap)); }

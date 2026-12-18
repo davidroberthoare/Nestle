@@ -1,4 +1,4 @@
-//! tablelam-core: bent-lamination table planner engine.
+//! nestle-core: bent-lamination table planner engine.
 //!
 //! A table is one side profile (a ribbon of constant wall thickness) cut once per plywood layer and
 //! stacked across the table width. This crate turns a [`model::Design`] into per-layer pieces

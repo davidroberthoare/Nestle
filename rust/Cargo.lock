@@ -2282,6 +2282,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "nestle-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "earcutr",
+ "eframe",
+ "nestle-core",
+ "nestle-nest",
+ "png 0.17.16",
+ "rfd",
+ "serde_json",
+]
+
+[[package]]
+name = "nestle-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "nestle-core",
+ "nestle-nest",
+ "serde_json",
+]
+
+[[package]]
+name = "nestle-core"
+version = "0.1.0"
+dependencies = [
+ "i_overlay 9.3.0",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nestle-nest"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "i_overlay 9.3.0",
+ "jagua-rs",
+ "nestle-core",
+ "rand",
+ "sparrow",
+]
+
+[[package]]
 name = "nohash-hasher"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3646,52 +3692,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "tablelam-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "earcutr",
- "eframe",
- "png 0.17.16",
- "rfd",
- "serde_json",
- "tablelam-core",
- "tablelam-nest",
-]
-
-[[package]]
-name = "tablelam-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "serde_json",
- "tablelam-core",
- "tablelam-nest",
-]
-
-[[package]]
-name = "tablelam-core"
-version = "0.1.0"
-dependencies = [
- "i_overlay 9.3.0",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "tablelam-nest"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "i_overlay 9.3.0",
- "jagua-rs",
- "rand",
- "sparrow",
- "tablelam-core",
 ]
 
 [[package]]

@@ -5,10 +5,10 @@
 
 use crate::Item;
 use std::sync::atomic::{AtomicBool, Ordering};
-use tablelam_core::layers::{BBox, Layers};
-use tablelam_core::model::Params;
-use tablelam_core::nest::{rotate, rotation_set, Placement, SheetLayout};
-use tablelam_core::Pt;
+use nestle_core::layers::{BBox, Layers};
+use nestle_core::model::Params;
+use nestle_core::nest::{rotate, rotation_set, Placement, SheetLayout};
+use nestle_core::Pt;
 
 const CHUNK: usize = 6;
 const STEP: f64 = 0.5;

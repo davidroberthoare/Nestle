@@ -10,9 +10,9 @@ use crate::{estimate_strip_len, nest, NestOptions, Progress};
 use anyhow::{bail, Result};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
-use tablelam_core::layers::{slice, Layers};
-use tablelam_core::model::{AutoConfig, Design, SeamMode};
-use tablelam_core::nest::NestResult;
+use nestle_core::layers::{slice, Layers};
+use nestle_core::model::{AutoConfig, Design, SeamMode};
+use nestle_core::nest::NestResult;
 
 #[derive(Clone)]
 pub struct OptOptions {

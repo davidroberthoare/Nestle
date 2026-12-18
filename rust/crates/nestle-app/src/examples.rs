@@ -1,6 +1,6 @@
 //! Built-in example designs (same as the JS prototype's).
 
-use tablelam_core::model::{Cap, Design, Kind, Mode, Params, SeamMode, Shape};
+use nestle_core::model::{Cap, Design, Kind, Mode, Params, SeamMode, Shape};
 
 fn ribbon(id: u32, name: &str, pts: &[[f64; 2]], mode: Mode, radius: f64, t: f64, closed: bool) -> Shape {
     Shape { id, name: name.into(), kind: Kind::Ribbon, mode, radius, t, closed, cap: Cap::Flat, segs: 1, seam_mode: SeamMode::Even, seam_auto: true, pts: pts.to_vec(), ..Default::default() }

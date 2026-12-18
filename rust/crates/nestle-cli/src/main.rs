@@ -1,15 +1,15 @@
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 use std::time::Duration;
-use tablelam_core::export::sheets_svg;
-use tablelam_core::layers::slice;
-use tablelam_core::model::{Design, SeamMode};
-use tablelam_core::nest::validate;
-use tablelam_nest::optimize::{optimize, OptOptions};
-use tablelam_nest::{nest, NestOptions};
+use nestle_core::export::sheets_svg;
+use nestle_core::layers::slice;
+use nestle_core::model::{Design, SeamMode};
+use nestle_core::nest::validate;
+use nestle_nest::optimize::{optimize, OptOptions};
+use nestle_nest::{nest, NestOptions};
 
 #[derive(Parser)]
-#[command(name = "tablelam", about = "Bent-lamination table planner (headless)")]
+#[command(name = "nestle", about = "Bent-lamination table planner (headless)")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -116,7 +116,7 @@ fn load(path: &PathBuf, o: &Overrides) -> anyhow::Result<Design> {
     Ok(d)
 }
 
-fn warn_small(d: &Design, l: &tablelam_core::layers::Layers) {
+fn warn_small(d: &Design, l: &nestle_core::layers::Layers) {
     let t = d.ribbons().map(|s| s.t).fold(f64::INFINITY, f64::min);
     let small = l.small_pieces(t, d.params.min_piece);
     if !small.is_empty() {
@@ -159,7 +159,7 @@ fn main() -> anyhow::Result<()> {
                 println!("{:<34} {:>6} {:>9.2} {:>9} {:>9}", row.label, row.parts, row.est_sheets, row.final_sheets.map_or("-".into(), |f| format!("{f:.2}")), row.grouped_sheets.map_or("-".into(), |f| format!("{f:.2}")));
             }
             let v = validate(&r.layers, &r.nest, &r.design.params);
-            println!("\nBEST: {}{}  -> {} sheets, fractional {:.2}, {} parts, {} distinct ({:.0}s)", r.best.label(&d), if r.grouped { " [grouped]" } else { "" }, r.nest.sheets.len(), r.nest.fractional_sheets(&r.design.params), r.nest.part_count(), tablelam_nest::distinct_parts(&r.layers), t.elapsed().as_secs_f32());
+            println!("\nBEST: {}{}  -> {} sheets, fractional {:.2}, {} parts, {} distinct ({:.0}s)", r.best.label(&d), if r.grouped { " [grouped]" } else { "" }, r.nest.sheets.len(), r.nest.fractional_sheets(&r.design.params), r.nest.part_count(), nestle_nest::distinct_parts(&r.layers), t.elapsed().as_secs_f32());
             println!("validation: out_of_bounds {}  overlapping_pairs {}  min_gap {:.3}\"  => {}", v.out_of_bounds, v.overlapping_pairs, v.min_gap, if v.ok() { "OK" } else { "FAILED" });
             if let Some(p) = out { std::fs::write(&p, sheets_svg(&r.layers, &r.nest, &r.design.params))?; println!("wrote {}", p.display()); }
         }

@@ -2,9 +2,9 @@ use crate::canvas::{self, Camera, Tri};
 use crate::jobs::{Job, Msg};
 use eframe::egui::{self, Color32, Context, Pos2};
 use std::path::PathBuf;
-use tablelam_core::layers::{slice, ribbon_outline, Layers};
-use tablelam_core::model::{Design, Kind};
-use tablelam_core::Pt;
+use nestle_core::layers::{slice, ribbon_outline, Layers};
+use nestle_core::model::{Design, Kind};
+use nestle_core::Pt;
 use crate::solved::Solved;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

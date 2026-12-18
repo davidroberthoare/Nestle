@@ -1,10 +1,10 @@
 [package]
-name = "tablelam-nest"
+name = "nestle-nest"
 edition.workspace = true
 version.workspace = true
 
 [dependencies]
-tablelam-core = { path = "../tablelam-core" }
+nestle-core = { path = "../nestle-core" }
 # Nesting optimizer (MIT) -- https://github.com/JeroenGar/sparrow, pinned to a commit.
 sparrow = { git = "https://github.com/JeroenGar/sparrow", rev = "6186a79ecc33ba74a4b559b74eb68910c830e073" }
 jagua-rs = { version = "=2.0.0", features = ["spp"] }

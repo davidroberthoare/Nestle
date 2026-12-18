@@ -1,10 +1,10 @@
 use crate::app::{App, View};
 use crate::canvas::{self, fill, grid, layer_color, outline, Camera};
 use eframe::egui::{self, Align2, Color32, FontId, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
-use tablelam_core::centerline::{flatten, nearest_arc, point_at, seam_marks};
-use tablelam_core::model::SeamMode;
-use tablelam_core::model::Kind;
-use tablelam_core::Pt;
+use nestle_core::centerline::{flatten, nearest_arc, point_at, seam_marks};
+use nestle_core::model::SeamMode;
+use nestle_core::model::Kind;
+use nestle_core::Pt;
 
 type BB = (f64, f64, f64, f64);
 
@@ -139,7 +139,7 @@ impl App {
                         if dist * (cam.scale as f64) < 40.0 {
                             if s.seam_mode != SeamMode::Manual {
                                 let mut t = s.clone();
-                                s.seams = tablelam_core::centerline::seam_distances(&t, 0, &pd);
+                                s.seams = nestle_core::centerline::seam_distances(&t, 0, &pd);
                                 t.seam_mode = SeamMode::Manual;
                                 s.seam_mode = SeamMode::Manual;
                                 s.seam_auto = false;

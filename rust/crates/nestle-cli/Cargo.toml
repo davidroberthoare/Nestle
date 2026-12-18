@@ -1,15 +1,15 @@
 [package]
-name = "tablelam-cli"
+name = "nestle-cli"
 edition.workspace = true
 version.workspace = true
 
 [[bin]]
-name = "tablelam"
+name = "nestle"
 path = "src/main.rs"
 
 [dependencies]
-tablelam-core = { path = "../tablelam-core" }
-tablelam-nest = { path = "../tablelam-nest" }
+nestle-core = { path = "../nestle-core" }
+nestle-nest = { path = "../nestle-nest" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
