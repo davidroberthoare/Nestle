@@ -33,13 +33,15 @@ pub struct Params {
     pub auto_stag_dist: bool,
     pub snap: f64,
     pub max_seg: u32,
+    /// Floor plane: profile y (inches) below which every ribbon is trimmed flat before slicing. `None` = off.
+    pub floor: Option<f64>,
 }
 
 impl Default for Params {
     fn default() -> Self {
         Self {
             width: 20.0, ply: 0.75, sheet_w: 96.0, sheet_h: 48.0, margin: 0.5, spacing: 0.375, res: 0.25,
-            rot: "180".into(), stagger: 2, stag_dist: 4.0, max_len: 0.0, min_piece: 6.0, auto_max_len: false, auto_rot: false, auto_stag_dist: false, snap: 0.25, max_seg: 6,
+            rot: "180".into(), stagger: 2, stag_dist: 4.0, max_len: 0.0, min_piece: 6.0, auto_max_len: false, auto_rot: false, auto_stag_dist: false, snap: 0.25, max_seg: 6, floor: None,
         }
     }
 }
@@ -80,6 +82,9 @@ pub struct Shape {
     pub seam_auto: bool,
     /// Manual seams: arc-length positions (inches along the centerline) for `SeamMode::Manual`.
     pub seams: Vec<f64>,
+    /// Keep-out zones: arc-length intervals (start, end; inches along the centerline) where automatic
+    /// layouts must not put a seam. Seams that land inside are moved to the nearest edge of the zone.
+    pub no_seam: Vec<(f64, f64)>,
     /// Width range (across the table) where the shape exists.
     pub z0: f64,
     pub z1: Option<f64>,
@@ -90,7 +95,7 @@ impl Default for Shape {
     fn default() -> Self {
         Self {
             id: 0, name: String::new(), kind: Kind::Ribbon, mode: Mode::Rounded, radius: 5.0, t: 1.5, closed: false,
-            cap: Cap::Flat, segs: 1, seam_mode: SeamMode::Even, seam_auto: false, seams: vec![], z0: 0.0, z1: None, pts: vec![],
+            cap: Cap::Flat, segs: 1, seam_mode: SeamMode::Even, seam_auto: false, seams: vec![], no_seam: vec![], z0: 0.0, z1: None, pts: vec![],
         }
     }
 }

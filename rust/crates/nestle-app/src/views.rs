@@ -55,6 +55,40 @@ impl App {
                 for r in rings { outline(&painter, &cam, r, [0.0, 0.0], Stroke::new(1.2, Color32::from_gray(70))); }
             }
         }
+        // floor plane: masks everything below it and shows the line
+        if let Some(fy) = self.design.params.floor {
+            let sy = cam.w2s([0.0, fy]).y;
+            if sy < resp.rect.bottom() {
+                let below = Rect::from_min_max(Pos2::new(resp.rect.left(), sy.max(resp.rect.top())), resp.rect.right_bottom());
+                painter.rect_filled(below, 0.0, Color32::from_rgba_unmultiplied(225, 225, 230, 225));
+            }
+            let hot = self.floor_drag || resp.hover_pos().is_some_and(|p| (p.y - sy).abs() < 5.0 && self.hit_point(&cam, p).is_none());
+            painter.line_segment([Pos2::new(resp.rect.left(), sy), Pos2::new(resp.rect.right(), sy)], Stroke::new(if hot { 3.0 } else { 2.0 }, Color32::from_rgb(110, 80, 50)));
+            painter.text(Pos2::new(resp.rect.left() + 8.0, sy + 4.0), Align2::LEFT_TOP, format!("Floor  y = {:.2}\" (drag to move) · everything below is trimmed flat", fy), FontId::proportional(12.0), Color32::from_rgb(110, 80, 50));
+        }
+        // overall bounding box of the ribbons, as a faint dashed outline with its dimensions
+        if self.profile.iter().any(|g| !g.polys.is_empty()) {
+            let (x0, y0, x1, y1) = bb;
+            let (a, b) = (cam.w2s([x0, y0]), cam.w2s([x1, y1]));
+            let col = Color32::from_rgba_unmultiplied(60, 90, 140, 110);
+            let r = Rect::from_two_pos(a, b);
+            for e in [[r.left_top(), r.right_top()], [r.right_top(), r.right_bottom()], [r.right_bottom(), r.left_bottom()], [r.left_bottom(), r.left_top()]] {
+                painter.add(egui::Shape::dashed_line(&e, Stroke::new(1.0, col), 6.0, 4.0));
+            }
+            painter.text(Pos2::new(r.center().x, r.bottom() + 4.0), Align2::CENTER_TOP, format!("{:.2}\"", x1 - x0), FontId::proportional(12.0), col);
+            painter.text(Pos2::new(r.right() + 6.0, r.center().y), Align2::LEFT_CENTER, format!("{:.2}\"", y1 - y0), FontId::proportional(12.0), col);
+        }
+        // no-seam zones on the centerline
+        for sh in self.design.ribbons() {
+            let mut zones = sh.no_seam.clone();
+            if sh.id == self.design.shapes.get(self.sel).map_or(0, |s| s.id) { if let Some((a, b)) = self.keep_drag { zones.push((a, b)); } }
+            for (a, b) in zones {
+                let (a, b) = (a.min(b), a.max(b));
+                let n = (((b - a) * cam.scale as f64) / 6.0).ceil().max(2.0) as usize;
+                let pts: Vec<Pos2> = (0..=n).map(|k| cam.w2s(point_at(sh, a + (b - a) * k as f64 / n as f64))).collect();
+                painter.add(egui::Shape::line(pts, Stroke::new(7.0, Color32::from_rgba_unmultiplied(40, 170, 90, 140))));
+            }
+        }
         // seams: use the optimizer's resolved design when it matches, else the manual values
         let d = match &self.solved { Some(s) if !s.stale => &s.design, _ => &self.design };
         if self.show_seams {
@@ -100,38 +134,103 @@ impl App {
             if sel { painter.add(egui::Shape::dashed_line(&ctrl, Stroke::new(1.0, Color32::from_rgb(200, 90, 20)), 5.0, 4.0)); }
             for (pi, c) in ctrl.iter().enumerate() {
                 let hot = hover == Some((si, pi)) || self.drag == Some((si, pi));
-                painter.circle(*c, if hot { 7.0 } else { 5.0 }, if sel { Color32::from_rgb(255, 255, 255) } else { Color32::from_gray(220) }, Stroke::new(1.5, if sel { Color32::from_rgb(200, 90, 20) } else { Color32::from_gray(90) }));
+                let picked = self.psel.contains(&(si, pi));
+                painter.circle(*c, if hot || picked { 7.0 } else { 5.0 }, if picked { Color32::from_rgb(240, 130, 40) } else if sel { Color32::from_rgb(255, 255, 255) } else { Color32::from_gray(220) }, Stroke::new(1.5, if sel { Color32::from_rgb(200, 90, 20) } else { Color32::from_gray(90) }));
                 if sel { painter.text(*c + Vec2::new(8.0, -8.0), Align2::LEFT_BOTTOM, format!("{}", pi + 1), FontId::proportional(11.0), Color32::from_gray(90)); }
             }
         }
+        if let Some((a, b)) = self.marquee {
+            let r = Rect::from_two_pos(a, b);
+            painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(60, 120, 220, 35));
+            painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::from_rgb(60, 120, 220)), StrokeKind::Inside);
+        }
         // interaction
         let mut ch = false;
-        if resp.drag_started_by(PointerButton::Primary) {
+        let nshapes = self.design.shapes.len();
+        let valid: Vec<(usize, usize)> = self.psel.iter().copied().filter(|&(s, p)| s < nshapes && p < self.design.shapes[s].pts.len()).collect();
+        self.psel = valid;
+        let mods = ui.input(|i| i.modifiers);
+        let zone_mod = mods.ctrl && mods.shift;
+        let toggle_mod = mods.shift || mods.ctrl;
+        let space = ui.input(|i| i.key_down(egui::Key::Space));
+        if resp.drag_started_by(PointerButton::Primary) && zone_mod {
+            if let (Some(o), Some(s)) = (ui.input(|i| i.pointer.press_origin()), self.design.shapes.get(self.sel).filter(|s| s.kind == Kind::Ribbon)) {
+                let (_, arc) = nearest_arc(s, cam.s2w(o));
+                self.keep_drag = Some((arc, arc));
+            }
+        } else if resp.drag_started_by(PointerButton::Primary) && ui.input(|i| i.pointer.press_origin()).is_some_and(|o| {
+            self.design.params.floor.is_some_and(|fy| (cam.w2s([0.0, fy]).y - o.y).abs() < 6.0) && self.hit_point(&cam, o).is_none() && seam_hit(self, &cam, o).is_none()
+        }) {
+            self.floor_drag = true;
+        } else if resp.drag_started_by(PointerButton::Primary) {
             if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
                 self.seam_drag = seam_hit(self, &cam, o);
-                self.drag = if self.seam_drag.is_some() { None } else { self.hit_point(&cam, o) };
-                if let Some((si, _)) = self.drag { self.sel = si; }
+                self.drag = if self.seam_drag.is_some() || space { None } else { self.hit_point(&cam, o) };
+                if let Some((si, pi)) = self.drag {
+                    self.sel = si;
+                    if !self.psel.contains(&(si, pi)) { self.psel = vec![(si, pi)]; }
+                    self.drag_orig = self.psel.iter().map(|&(s, p)| ((s, p), self.design.shapes[s].pts[p])).collect();
+                    self.drag_start = cam.s2w(o);
+                } else if self.seam_drag.is_none() && !space {
+                    self.marquee = Some((o, o));
+                }
             }
         }
         if resp.dragged_by(PointerButton::Primary) {
-            if let Some(i) = self.seam_drag {
+            if self.floor_drag {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    let g = self.design.params.snap;
+                    let y = cam.s2w(p)[1];
+                    self.design.params.floor = Some(if g > 0.0 { (y / g).round() * g } else { y });
+                    ch = true;
+                }
+            } else if let Some((a, _)) = self.keep_drag {
+                if let (Some(p), Some(s)) = (resp.interact_pointer_pos(), self.design.shapes.get(self.sel)) {
+                    self.keep_drag = Some((a, nearest_arc(s, cam.s2w(p)).1));
+                }
+            } else if let Some(i) = self.seam_drag {
                 if let (Some(p), Some(s)) = (resp.interact_pointer_pos(), self.design.shapes.get_mut(self.sel)) {
                     let (_, arc) = nearest_arc(s, cam.s2w(p));
                     if let Some(d) = s.seams.get_mut(i) { *d = arc; ch = true; }
                 }
-            } else if let Some((si, pi)) = self.drag {
-                if let (Some(p), Some(s)) = (resp.interact_pointer_pos(), self.design.shapes.get_mut(si)) {
+            } else if let Some(grab) = self.drag {
+                if let Some(p) = resp.interact_pointer_pos() {
                     let w = cam.s2w(p);
                     let g = self.design.params.snap;
                     let sn = |v: f64| if g > 0.0 { (v / g).round() * g } else { v };
-                    if let Some(pt) = s.pts.get_mut(pi) { *pt = [sn(w[0]), sn(w[1])]; ch = true; }
+                    // the grabbed point snaps to the grid; everything else keeps its offset from it
+                    let go = self.drag_orig.iter().find(|x| x.0 == grab).map_or([0.0, 0.0], |x| x.1);
+                    let target = [go[0] + w[0] - self.drag_start[0], go[1] + w[1] - self.drag_start[1]];
+                    let delta = [sn(target[0]) - go[0], sn(target[1]) - go[1]];
+                    for &((s, pi), o) in &self.drag_orig {
+                        if let Some(pt) = self.design.shapes.get_mut(s).and_then(|s| s.pts.get_mut(pi)) { *pt = [o[0] + delta[0], o[1] + delta[1]]; ch = true; }
+                    }
                 }
+            } else if let Some((a, _)) = self.marquee {
+                if let Some(p) = resp.interact_pointer_pos() { self.marquee = Some((a, p)); }
             } else { cam.origin += resp.drag_delta(); }
         }
-        if resp.drag_stopped() { self.drag = None; self.seam_drag = None; }
+        if resp.drag_stopped() {
+            if let Some((a, b)) = self.keep_drag.take() {
+                if (a - b).abs() > 0.05 { if let Some(s) = self.design.shapes.get_mut(self.sel) { s.no_seam.push((a.min(b), a.max(b))); ch = true; } }
+            }
+            if let Some((a, b)) = self.marquee.take() {
+                let r = Rect::from_two_pos(a, b);
+                let mut hits: Vec<(usize, usize)> = vec![];
+                for (si, s) in self.design.shapes.iter().enumerate().filter(|(_, s)| s.kind == Kind::Ribbon) {
+                    for (pi, q) in s.pts.iter().enumerate() { if r.contains(cam.w2s(*q)) { hits.push((si, pi)); } }
+                }
+                if toggle_mod { for h in hits { if !self.psel.contains(&h) { self.psel.push(h); } } } else { self.psel = hits; }
+                if let Some(&(si, _)) = self.psel.first() { self.sel = si; }
+            }
+            self.drag = None; self.seam_drag = None; self.drag_orig.clear(); self.floor_drag = false;
+        }
         if resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
-                if ui.input(|i| i.modifiers.shift) {
+                let on_pt = self.hit_point(&cam, p);
+                if let (true, Some(h)) = (toggle_mod, on_pt) {
+                    if let Some(i) = self.psel.iter().position(|x| *x == h) { self.psel.remove(i); } else { self.psel.push(h); self.sel = h.0; }
+                } else if mods.shift {
                     // shift+click: add a manual seam on the selected ribbon (switching it to Manual if needed)
                     let pd = self.design.params.clone();
                     if let Some(s) = self.design.shapes.get_mut(self.sel).filter(|s| s.kind == Kind::Ribbon) {
@@ -149,7 +248,8 @@ impl App {
                             ch = true;
                         }
                     }
-                } else if let Some((si, _)) = self.hit_point(&cam, p) { self.sel = si; }
+                } else if let Some(h) = on_pt { self.sel = h.0; self.psel = vec![h]; }
+                else { self.psel.clear(); }
             }
         }
         if resp.double_clicked() {
@@ -159,17 +259,40 @@ impl App {
         }
         if resp.secondary_clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
+                let zone = self.design.shapes.get(self.sel).filter(|s| s.kind == Kind::Ribbon).and_then(|s| {
+                    let (dist, arc) = nearest_arc(s, cam.s2w(p));
+                    if dist * (cam.scale as f64) > 14.0 { return None; }
+                    s.no_seam.iter().position(|&(a, b)| arc >= a.min(b) && arc <= a.max(b))
+                });
                 if let Some(i) = seam_hit(self, &cam, p) {
                     if let Some(s) = self.design.shapes.get_mut(self.sel) { s.seams.remove(i); ch = true; }
-                } else if let Some((si, pi)) = self.hit_point(&cam, p) {
-                    if self.design.shapes[si].pts.len() > 2 { self.design.shapes[si].pts.remove(pi); ch = true; }
+                } else if let (Some(zi), None) = (zone, self.hit_point(&cam, p)) {
+                    if let Some(s) = self.design.shapes.get_mut(self.sel) { s.no_seam.remove(zi); ch = true; }
+                } else if let Some(h) = self.hit_point(&cam, p) {
+                    let list = if self.psel.contains(&h) { self.psel.clone() } else { vec![h] };
+                    ch |= self.delete_points(list);
                 }
             }
+        }
+        if resp.hovered() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) && !self.psel.is_empty() {
+            ch |= self.delete_points(self.psel.clone());
         }
         self.save_cam(cam);
         if ch { self.changed(); }
         painter.text(resp.rect.left_top() + Vec2::new(10.0, 8.0), Align2::LEFT_TOP,
-            "Red = seam layer 0, blue = other staggered layers · double-click adds a point · right-click deletes · Shift+click adds a seam (Manual layout)", FontId::proportional(12.0), Color32::from_gray(110));
+            "Red = seam layer 0, blue = other staggered layers · drag empty space = box-select points · Shift/Ctrl+click toggles · Delete removes · double-click adds a point · Shift+click ribbon adds a seam · Ctrl+Shift+drag paints a no-seam zone · Space/middle-drag pans", FontId::proportional(12.0), Color32::from_gray(110));
+    }
+
+    /// Delete control points, always leaving every ribbon at least two.
+    fn delete_points(&mut self, mut list: Vec<(usize, usize)>) -> bool {
+        list.sort();
+        list.dedup();
+        let mut any = false;
+        for &(si, pi) in list.iter().rev() {
+            if let Some(s) = self.design.shapes.get_mut(si) { if s.pts.len() > 2 && pi < s.pts.len() { s.pts.remove(pi); any = true; } }
+        }
+        self.psel.clear();
+        any
     }
 
     /// Insert a point on the nearest segment of the selected ribbon, or append it.

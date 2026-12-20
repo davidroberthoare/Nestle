@@ -15,6 +15,7 @@ pub struct SeamCfg {
     pub segs: u32,
     pub seam_auto: bool,
     pub seams: Vec<f64>,
+    pub no_seam: Vec<(f64, f64)>,
 }
 
 /// Nesting-run options that belong to a scenario.
@@ -103,13 +104,13 @@ pub fn geom_hash(d: &Design) -> u64 {
 }
 
 pub fn capture_seams(d: &Design) -> Vec<SeamCfg> {
-    d.shapes.iter().map(|s| SeamCfg { id: s.id, seam_mode: s.seam_mode, segs: s.segs, seam_auto: s.seam_auto, seams: s.seams.clone() }).collect()
+    d.shapes.iter().map(|s| SeamCfg { id: s.id, seam_mode: s.seam_mode, segs: s.segs, seam_auto: s.seam_auto, seams: s.seams.clone(), no_seam: s.no_seam.clone() }).collect()
 }
 
 pub fn apply_seams(shapes: &mut [Shape], cfg: &[SeamCfg]) {
     for s in shapes.iter_mut() {
         if let Some(c) = cfg.iter().find(|c| c.id == s.id) {
-            s.seam_mode = c.seam_mode; s.segs = c.segs; s.seam_auto = c.seam_auto; s.seams = c.seams.clone();
+            s.seam_mode = c.seam_mode; s.segs = c.segs; s.seam_auto = c.seam_auto; s.seams = c.seams.clone(); s.no_seam = c.no_seam.clone();
         }
     }
 }

@@ -132,23 +132,30 @@ impl App {
     pub fn scenario_strip(&mut self, ui: &mut Ui) {
         let mut go = None;
         let active = self.active_idx();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Scenarios").strong());
-            for (i, sc) in self.design.scenarios.iter().enumerate() {
-                if ui.selectable_label(active == Some(i), Self::tab_label(sc)).on_hover_text("Switch to this scenario (settings and result)").clicked() { go = Some(i); }
-            }
-            if ui.button("＋ New").on_hover_text("New scenario with the current settings, no result yet").clicked() { self.new_scenario(false); }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Scenario").strong());
+            egui::ScrollArea::horizontal().id_salt("scn_tabs").max_width((ui.available_width() - 150.0).max(100.0)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    for (i, sc) in self.design.scenarios.iter().enumerate() {
+                        if ui.selectable_label(active == Some(i), Self::tab_label(sc)).on_hover_text("Switch to this scenario (settings and result)").clicked() { go = Some(i); }
+                    }
+                    if self.design.scenarios.is_empty() { ui.weak("none yet: run Nest, or add one →"); }
+                });
+            });
+            if ui.button("＋").on_hover_text("New scenario with the current settings, no result yet").clicked() { self.new_scenario(false); }
             if let Some(i) = active {
-                if ui.button("Duplicate").on_hover_text("Copy this scenario including its result, to try a variation").clicked() { self.new_scenario(true); }
                 if self.renaming {
                     let r = ui.add(egui::TextEdit::singleline(&mut self.design.scenarios[i].name).desired_width(140.0));
                     r.request_focus();
                     if r.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) { self.renaming = false; }
-                } else if ui.button("Rename").clicked() { self.renaming = true; }
-                if ui.button("Delete").clicked() { self.confirm_delete = Some(i); }
+                }
+                ui.menu_button("Manage ▾", |ui| {
+                    if ui.button("Duplicate (with result)").on_hover_text("Copy this scenario including its result, to try a variation").clicked() { self.new_scenario(true); ui.close(); }
+                    if ui.button("Rename").clicked() { self.renaming = true; ui.close(); }
+                    if ui.button("Delete…").clicked() { self.confirm_delete = Some(i); ui.close(); }
+                });
             }
-            if ui.selectable_label(self.view == View::Scenarios, "Compare all ▸").clicked() { self.view = View::Scenarios; }
-            if self.design.scenarios.is_empty() { ui.weak("None yet: run Nest and the first one is created, or click ＋ New. A * means settings changed since it was nested."); }
+            ui.weak("* = settings changed since nested");
         });
         if let Some(i) = go { if active != Some(i) { self.activate(i); } }
     }

@@ -10,5 +10,6 @@ pub mod layers;
 pub mod model;
 pub mod nest;
 pub mod scenario;
+pub mod svgpath;
 
 pub type Pt = [f64; 2];

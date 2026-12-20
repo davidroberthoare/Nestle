@@ -221,7 +221,26 @@ pub fn seam_distances(s: &Shape, ph: u32, p: &Params) -> Vec<f64> {
     }
     // Manual seams are the user's explicit choice: never remove or nudge them.
     if s.seam_mode == SeamMode::Manual { return pos; }
-    enforce_min_piece(pos, l, info.closed, p.min_piece, p.max_len)
+    let pos = apply_keepout(pos, &s.no_seam, l, info.closed);
+    let pos = enforce_min_piece(pos, l, info.closed, p.min_piece, p.max_len);
+    apply_keepout(pos, &s.no_seam, l, info.closed)
+}
+
+/// Move every seam that falls strictly inside a keep-out zone to the zone's nearest edge. Seams pushed onto
+/// the ribbon's end (open ribbons) disappear; duplicates are merged.
+fn apply_keepout(mut pos: Vec<f64>, zones: &[(f64, f64)], l: f64, closed: bool) -> Vec<f64> {
+    if zones.is_empty() { return pos; }
+    for d in pos.iter_mut() {
+        for &(a, b) in zones {
+            let (a, b) = (a.min(b), a.max(b));
+            if *d > a + 1e-9 && *d < b - 1e-9 { *d = if *d - a < b - *d { a } else { b }; }
+        }
+    }
+    if closed { for d in pos.iter_mut() { *d = ((*d % l) + l) % l; } }
+    else { pos.retain(|&d| d > 1e-6 && d < l - 1e-6); }
+    pos.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    pos.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    pos
 }
 
 /// Remove or nudge seams so that no piece is shorter than `min`. For the shortest offending piece we
@@ -389,6 +408,21 @@ mod tests {
         assert_eq!(sh, vec![12.0, 13.0, 42.0]);
         let q = nearest_arc(&s, point_at(&s, 25.0));
         assert!(q.0 < 1e-6 && (q.1 - 25.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn keepout_zone_moves_seams_to_its_edge() {
+        let mut s = fold();
+        s.segs = 4;
+        let p = Params { min_piece: 0.0, max_len: 0.0, ..Params::default() };
+        let l = PathInfo::new(&s).len;
+        let base = seam_distances(&s, 0, &p);
+        let mid = base[1];
+        s.no_seam = vec![(mid - 5.0, mid + 3.0)];
+        let d = seam_distances(&s, 0, &p);
+        assert!(d.iter().all(|&x| !(x > mid - 5.0 + 1e-6 && x < mid + 3.0 - 1e-6)), "{d:?}");
+        assert!(d.iter().any(|&x| (x - (mid - 5.0)).abs() < 1e-6 || (x - (mid + 3.0)).abs() < 1e-6));
+        assert!(d.iter().all(|&x| x > 0.0 && x < l));
     }
 
     #[test]

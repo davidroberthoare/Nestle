@@ -57,6 +57,18 @@ pub struct App {
     pub frame: u32,
     pub renaming: bool,
     pub confirm_delete: Option<usize>,
+    /// Pending SVG import (file chosen, waiting for unit/scale confirmation).
+    pub svg: Option<crate::panels::SvgDialog>,
+    /// Keep-out zone being painted with Alt+drag: (start arc, current arc).
+    pub keep_drag: Option<(f64, f64)>,
+    /// Selected control points (shape index, point index).
+    pub floor_drag: bool,
+    pub psel: Vec<(usize, usize)>,
+    /// Rubber-band selection rectangle in screen space.
+    pub marquee: Option<(Pos2, Pos2)>,
+    /// Points being dragged: original positions, and the world position where the drag started.
+    pub drag_orig: Vec<((usize, usize), Pt)>,
+    pub drag_start: Pt,
 }
 
 impl App {
@@ -89,7 +101,7 @@ impl App {
         let mut app = App {
             design, path, layers, profile: vec![], view, cams: [None; 3], sel: 0, drag: None,
             solved: None, job: None, secs, finalists: 3, part_penalty: 0.001, group: 4, group_tol: 0.08, msg: "Ready".into(), cursor: None,
-            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None,
+            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None, svg: None, keep_drag: None, floor_drag: false, psel: vec![], marquee: None, drag_orig: vec![], drag_start: [0.0, 0.0],
         };
         app.rebuild_profile();
         app
@@ -126,7 +138,15 @@ impl App {
     pub fn design_bbox(&self) -> (f64, f64, f64, f64) {
         let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
         for g in &self.profile { for (t, _) in &g.polys { for p in &t.verts { b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1])); } } }
-        if b.0 > b.2 { (0.0, 0.0, 50.0, 20.0) } else { b }
+        if b.0 > b.2 { return (0.0, 0.0, 50.0, 20.0); }
+        if let Some(f) = self.design.params.floor { b.1 = b.1.max(f).min(b.3); }
+        b
+    }
+
+    /// Lowest y of the untrimmed ribbons, if there are any.
+    pub fn design_bbox_raw_min_y(&self) -> Option<f64> {
+        let m = self.profile.iter().flat_map(|g| g.polys.iter()).flat_map(|(t, _)| t.verts.iter()).map(|p| p[1]).fold(f64::MAX, f64::min);
+        (m < f64::MAX).then_some(m)
     }
 
     pub fn start_job(&mut self, ctx: &Context) {
@@ -260,6 +280,9 @@ impl eframe::App for App {
         });
         self.sync_nest_cfg();
         self.delete_dialog(&ctx);
+        self.svg_dialog(&ctx);
+        let (save_as, save) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S), i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)));
+        if save_as { self.save(true); } else if save { self.save(false); }
         self.busy_overlay(&ctx);
     }
 }

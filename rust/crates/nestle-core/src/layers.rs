@@ -83,6 +83,13 @@ pub fn region_at(active: &[&Shape], ph: u32, p: &Params) -> Vec<Piece> {
         for mk in seam_marks(s, ph, p) { cuts.push(slab(&mk)); }
     }
     if acc.is_empty() { return vec![]; }
+    if let Some(fy) = p.floor {
+        // Everything below the floor plane is removed, leaving exactly flat, coplanar feet.
+        let b = BBox::of(acc.iter().flatten());
+        if b.y0 < fy {
+            cuts.push(vec![[b.x0 - 1.0, b.y0 - 1.0], [b.x1 + 1.0, b.y0 - 1.0], [b.x1 + 1.0, fy], [b.x0 - 1.0, fy]]);
+        }
+    }
     let shapes = if cuts.is_empty() {
         acc.overlay(&Contours::new(), OverlayRule::Union, FillRule::NonZero)
     } else {
@@ -120,7 +127,8 @@ pub fn slice(d: &Design) -> Layers {
     let per = p.stagger.max(1);
     let ribbons: Vec<&Shape> = d.ribbons().collect();
     let all: Vec<Pt> = ribbons.iter().flat_map(|s| flatten_shapes(ribbon_outline(s)).into_iter().flatten()).collect();
-    let bbox = BBox::of(all.iter());
+    let mut bbox = BBox::of(all.iter());
+    if let Some(fy) = p.floor { bbox.y0 = bbox.y0.max(fy).min(bbox.y1); }
     let mut cache: HashMap<(Vec<u32>, u32), Arc<Vec<Piece>>> = HashMap::new();
     let layers = (0..n)
         .map(|i| {
@@ -201,6 +209,16 @@ mod tests {
                 assert!(small.is_empty(), "{mode:?} max_len={max_len}: {small:?}");
             }
         }
+    }
+
+    #[test]
+    fn floor_plane_trims_feet_flat() {
+        let mut d = design();
+        let y0 = slice(&d).bbox.y0;
+        d.params.floor = Some(y0 + 1.0);
+        let l = slice(&d);
+        for layer in &l.layers { for pc in layer.pieces.iter() { for q in &pc.outer { assert!(q[1] >= y0 + 1.0 - 1e-6, "{q:?}"); } } }
+        assert!((l.bbox.y0 - (y0 + 1.0)).abs() < 1e-9);
     }
 
     #[test]

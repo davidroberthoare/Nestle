@@ -28,6 +28,41 @@ fn auto_row(ui: &mut Ui, label: &str, auto: &mut bool, edit: impl FnOnce(&mut Ui
     ch
 }
 
+/// Unit choices for SVG import: (label, inches per user unit).
+const SVG_UNITS: [(&str, f64); 5] = [("inches", 1.0), ("millimetres", 1.0 / 25.4), ("centimetres", 1.0 / 2.54), ("pixels (96 dpi)", 1.0 / 96.0), ("points (72 dpi)", 1.0 / 72.0)];
+
+pub struct SvgDialog {
+    imp: nestle_core::svgpath::SvgImport,
+    unit: usize,
+    custom: f64,
+    use_custom: bool,
+    tol: f64,
+}
+
+impl SvgDialog {
+    pub fn new(imp: nestle_core::svgpath::SvgImport) -> Self {
+        let unit = imp.guess_in_per_unit.and_then(|g| SVG_UNITS.iter().position(|u| (u.1 - g).abs() < 1e-9));
+        let custom = imp.guess_in_per_unit.unwrap_or(1.0 / 96.0);
+        Self { imp, unit: unit.unwrap_or(3), custom, use_custom: false, tol: 0.03 }
+    }
+    fn factor(&self) -> f64 { if self.use_custom { self.custom } else { SVG_UNITS[self.unit].1 } }
+    /// Polylines in inches, simplified, shifted so the overall bounding box starts at (0, 0).
+    fn build(&self) -> Vec<(Vec<nestle_core::Pt>, bool)> {
+        let f = self.factor();
+        let mut polys: Vec<(Vec<nestle_core::Pt>, bool)> = self.imp.polys.iter().map(|p| {
+            let mut pts: Vec<_> = p.pts.iter().map(|q| [q[0] * f, q[1] * f]).collect();
+            if p.closed { let first = pts[0]; pts.push(first); }
+            let mut pts = nestle_core::svgpath::simplify(&pts, self.tol);
+            if p.closed && pts.len() > 1 { pts.pop(); }
+            (pts, p.closed)
+        }).filter(|p| p.0.len() >= 2).collect();
+        let (mut x0, mut y0) = (f64::MAX, f64::MAX);
+        for p in &polys { for q in &p.0 { x0 = x0.min(q[0]); y0 = y0.min(q[1]); } }
+        for p in polys.iter_mut() { for q in p.0.iter_mut() { q[0] -= x0; q[1] -= y0; } }
+        polys
+    }
+}
+
 fn save_text(path: &std::path::Path, txt: &str) -> String {
     match std::fs::write(path, txt) { Ok(_) => format!("Wrote {}", path.display()), Err(e) => format!("Could not write {}: {e}", path.display()) }
 }
@@ -50,12 +85,20 @@ impl App {
                         }
                     }
                 }
-                if ui.button("Save…").clicked() {
+                if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(false); }
+                if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.save(true); }
+                ui.separator();
+                if ui.button("Import SVG path as ribbon…").on_hover_text("Reads <path>, <polyline> and <polygon> elements; each subpath becomes a ribbon centerline").clicked() {
                     ui.close();
-                    let p = self.path.clone().or_else(|| rfd::FileDialog::new().add_filter("Design", &["json"]).set_file_name("table.json").save_file());
-                    if let Some(p) = p {
-                        self.msg = save_text(&p, &serde_json::to_string_pretty(&self.design).unwrap_or_default());
-                        self.path = Some(p);
+                    if let Some(p) = rfd::FileDialog::new().add_filter("SVG", &["svg"]).pick_file() {
+                        match std::fs::read_to_string(&p) {
+                            Ok(t) => {
+                                let imp = nestle_core::svgpath::parse_svg(&t);
+                                if imp.polys.is_empty() { self.msg = "No paths found in that SVG".into(); }
+                                else { self.svg = Some(SvgDialog::new(imp)); }
+                            }
+                            Err(e) => self.msg = format!("Could not read SVG: {e}"),
+                        }
                     }
                 }
                 ui.separator();
@@ -87,28 +130,106 @@ impl App {
             for (v, n) in [(View::Profile, "Profile"), (View::Sheets, "Sheets"), (View::Scenarios, "Scenarios")] {
                 if ui.selectable_label(self.view == v, n).clicked() { self.view = v; }
             }
-            if ui.button("Fit view").clicked() { self.cams[self.view as usize] = None; }
             ui.separator();
-            let auto = self.design.any_auto();
-            let label = if auto { "▶  Optimize & Nest" } else { "▶  Nest" };
-            if ui.add_enabled(self.job.is_none(), egui::Button::new(RichText::new(label).strong()).fill(egui::Color32::from_rgb(190, 225, 190))).clicked() {
-                self.start_job(ctx);
-            }
-            ui.label("Time per nest");
-            ui.add(egui::DragValue::new(&mut self.secs).range(3..=600).suffix(" s"));
-            let mut on = self.group >= 2;
-            if ui.checkbox(&mut on, "Group identical parts").on_hover_text("Stack copies of the same part together (straights in blocks, similar curves nested). Easier to cut, label and track. Used whenever it costs no more than the tolerance in extra sheets.").changed() {
-                self.group = if on { 4 } else { 0 };
-            }
-            if on {
-                ui.add(egui::DragValue::new(&mut self.group).range(2..=8).prefix("up to ")).on_hover_text("Max copies per stack");
-                ui.add(egui::DragValue::new(&mut self.group_tol).range(0.0..=0.5).speed(0.005).prefix("≤ +").suffix(" sheets")).on_hover_text("Accept a grouped layout if it needs at most this many extra sheets");
-            }
-            if auto {
-                ui.label("Finalists");
-                ui.add(egui::DragValue::new(&mut self.finalists).range(1..=6));
-            }
+            if ui.button("Fit view").clicked() { self.cams[self.view as usize] = None; }
+            // Right-aligned: the run controls (added right to left).
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let auto = self.design.any_auto();
+                let label = if auto { "▶  Optimize & Nest" } else { "▶  Nest" };
+                if ui.add_enabled(self.job.is_none(), egui::Button::new(RichText::new(label).strong()).fill(egui::Color32::from_rgb(190, 225, 190))).clicked() {
+                    self.start_job(ctx);
+                }
+                ui.add(egui::DragValue::new(&mut self.secs).range(3..=600).suffix(" s")).on_hover_text("Time budget for each full nest");
+                ui.label("Time per nest");
+                ui.menu_button("Options ▾", |ui| {
+                    let mut on = self.group >= 2;
+                    if ui.checkbox(&mut on, "Group identical parts").on_hover_text("Stack copies of the same part together (straights in blocks, similar curves nested). Easier to cut, label and track. Used whenever it costs no more than the tolerance in extra sheets.").changed() {
+                        self.group = if on { 4 } else { 0 };
+                    }
+                    if on {
+                        ui.horizontal(|ui| {
+                            ui.label("Max copies per stack");
+                            ui.add(egui::DragValue::new(&mut self.group).range(2..=8));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Accept up to");
+                            ui.add(egui::DragValue::new(&mut self.group_tol).range(0.0..=0.5).speed(0.005).prefix("+").suffix(" sheets"));
+                        }).response.on_hover_text("Accept a grouped layout if it needs at most this many extra sheets");
+                    }
+                    ui.horizontal(|ui| {
+                        ui.add_enabled(auto, egui::DragValue::new(&mut self.finalists).range(1..=6));
+                        ui.label("Finalists").on_hover_text("How many top candidates get a full nest (only when a setting is Auto)");
+                    });
+                });
+            });
         });
+    }
+
+    /// Save the design; `as_new` (or no path yet) asks for a file name.
+    pub fn save(&mut self, as_new: bool) {
+        let p = if as_new || self.path.is_none() {
+            let mut d = rfd::FileDialog::new().add_filter("Design", &["json"]);
+            match &self.path {
+                Some(cur) => {
+                    if let Some(dir) = cur.parent() { d = d.set_directory(dir); }
+                    d = d.set_file_name(cur.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "table.json".into()));
+                }
+                None => d = d.set_file_name("table.json"),
+            }
+            d.save_file().map(|mut p| { if p.extension().is_none() { p.set_extension("json"); } p })
+        } else { self.path.clone() };
+        if let Some(p) = p {
+            self.sync_active(false);
+            self.msg = save_text(&p, &serde_json::to_string_pretty(&self.design).unwrap_or_default());
+            self.path = Some(p);
+        }
+    }
+
+    pub fn svg_dialog(&mut self, ctx: &Context) {
+        let Some(d) = &mut self.svg else { return };
+        let (mut ok, mut cancel) = (false, false);
+        let polys = d.build();
+        let (mut x1, mut y1) = (0.0f64, 0.0f64);
+        for p in &polys { for q in &p.0 { x1 = x1.max(q[0]); y1 = y1.max(q[1]); } }
+        egui::Modal::new(egui::Id::unique("svgimp")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading("Import SVG as ribbon");
+            ui.label(format!("{} path{} found.", d.imp.polys.len(), if d.imp.polys.len() == 1 { "" } else { "s" }));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("SVG units are");
+                egui::ComboBox::from_id_salt("svgunit").selected_text(if d.use_custom { "custom scale".to_string() } else { SVG_UNITS[d.unit].0.to_string() }).show_ui(ui, |ui| {
+                    for (i, u) in SVG_UNITS.iter().enumerate() { if ui.selectable_value(&mut d.unit, i, u.0).clicked() { d.use_custom = false; } }
+                    if ui.selectable_label(d.use_custom, "custom scale").clicked() { d.use_custom = true; d.custom = SVG_UNITS[d.unit].1; }
+                });
+            });
+            if d.use_custom { ui.horizontal(|ui| { ui.label("Inches per unit"); ui.add(egui::DragValue::new(&mut d.custom).speed(0.001).range(1e-6..=1000.0)); }); }
+            ui.horizontal(|ui| { ui.label("Smoothing tolerance"); ui.add(egui::DragValue::new(&mut d.tol).speed(0.005).range(0.0..=1.0).suffix("\"")); }).response
+                .on_hover_text("Curves are flattened to straight pieces, then points closer than this to the line are dropped");
+            ui.add_space(4.0);
+            ui.strong(format!("Result: {:.2}\" × {:.2}\", {} ribbon(s), {} points", x1, y1, polys.len(), polys.iter().map(|p| p.0.len()).sum::<usize>()));
+            ui.weak("Transforms in the file are ignored. Imported ribbons use Sharp corners; edit points as usual.");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| { if ui.button("Import").clicked() { ok = true; } if ui.button("Cancel").clicked() { cancel = true; } });
+        });
+        if ok {
+            let n = polys.len();
+            let (x0, y0, _, _) = self.design_bbox();
+            let have = self.profile.iter().any(|g| !g.polys.is_empty());
+            let off = if have { [x0, y0 - y1 - 4.0] } else { [0.0, 0.0] };
+            for (pts, closed) in polys {
+                let id = self.design.nid.max(self.design.shapes.iter().map(|s| s.id).max().unwrap_or(0) + 1);
+                self.design.nid = id + 1;
+                let pts = pts.into_iter().map(|q| [q[0] + off[0], q[1] + off[1]]).collect();
+                self.design.shapes.push(Shape { id, name: format!("SVG ribbon {id}"), pts, closed, mode: Mode::Sharp, seam_auto: true, ..Default::default() });
+                self.sel = self.design.shapes.len() - 1;
+            }
+            self.svg = None;
+            self.changed();
+            self.cams[self.view as usize] = None;
+            self.msg = format!("Imported {n} ribbon(s) from SVG");
+        }
+        if cancel { self.svg = None; }
     }
 
     pub fn status_bar(&mut self, ui: &mut Ui) {
@@ -137,6 +258,22 @@ impl App {
             ch |= row(ui, "Size (L × W)", |ui| { let a = dv(ui, &mut p.sheet_w, 1.0, 12.0..=240.0, "\""); let b = dv(ui, &mut p.sheet_h, 1.0, 6.0..=120.0, "\""); a | b });
             ch |= row(ui, "Edge margin", |ui| dv(ui, &mut p.margin, 0.05, 0.0..=4.0, "\""));
             ch |= row(ui, "Part spacing", |ui| dv(ui, &mut p.spacing, 0.025, 0.0..=2.0, "\""));
+        }
+        ui.add_space(4.0);
+        ui.strong("Floor");
+        {
+            let low = self.design_bbox_raw_min_y();
+            let p = &mut self.design.params;
+            let mut on = p.floor.is_some();
+            ch |= row(ui, "Floor plane", |ui| {
+                let c = ui.checkbox(&mut on, "Trim at floor").on_hover_text("Cut every ribbon flat along this horizontal line before slicing, so all feet are exactly coplanar").changed();
+                if c { p.floor = if on { Some(low.unwrap_or(0.0)) } else { None }; }
+                c
+            });
+            if let Some(f) = p.floor.as_mut() {
+                ch |= row(ui, "Floor height (y)", |ui| dv(ui, f, 0.05, -500.0..=500.0, "\""));
+                if let Some(l) = low { if ui.small_button("Set to lowest point").clicked() { *f = l; ch = true; } }
+            }
         }
         ui.separator();
         ui.strong("Ribbons");
@@ -215,6 +352,23 @@ impl App {
                 ui.label(RichText::new("Profile view: Shift+click the ribbon adds a seam, drag a handle moves it, right-click a handle deletes it.").small().weak());
             }
             s.seam_auto = auto;
+            if s.seam_mode != SeamMode::Manual {
+                ui.add_space(2.0);
+                ui.label("No-seam zones");
+                let len = nestle_core::centerline::PathInfo::new(s).len;
+                let mut del = None;
+                for (i, z) in s.no_seam.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        ch |= ui.add(egui::DragValue::new(&mut z.0).speed(0.25).range(0.0..=len).suffix("\"")).changed();
+                        ui.label("to");
+                        ch |= ui.add(egui::DragValue::new(&mut z.1).speed(0.25).range(0.0..=len).suffix("\"")).changed();
+                        if ui.small_button("✕").clicked() { del = Some(i); }
+                    });
+                }
+                if let Some(i) = del { s.no_seam.remove(i); ch = true; }
+                if ui.small_button("＋ Add zone").clicked() { s.no_seam.push((len * 0.4, len * 0.6)); ch = true; }
+                ui.label(RichText::new("Distances are along the centerline. Profile view: Ctrl+Shift+drag along the ribbon paints a zone, right-click a zone to delete it. Seams inside are moved to the zone edge.").small().weak());
+            }
         }
         ui.separator();
         ui.strong("Seams & nesting");
@@ -250,7 +404,7 @@ impl App {
         ui.strong("Display");
         ui.checkbox(&mut self.show_seams, "Show seams");
         ui.checkbox(&mut self.show_center, "Show centerline");
-        ui.weak("Profile: drag points · double-click adds · right-click deletes · wheel zooms · middle/empty drag pans.");
+        ui.weak("Profile: drag points (box-select several, Shift/Ctrl+click toggles) · double-click adds · right-click/Delete removes · wheel zooms · Space or middle drag pans.");
         if ch { self.changed(); }
     }
 
