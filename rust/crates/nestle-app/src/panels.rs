@@ -2,7 +2,7 @@ use crate::app::{set_all_auto, App, View};
 use eframe::egui::{self, Context, RichText, Ui};
 use nestle_core::centerline::PathInfo;
 use nestle_core::export::{sheets_dxf, sheets_svg};
-use nestle_core::model::{Cap, Design, Kind, Mode, SeamMode, Shape};
+use nestle_core::model::{Cap, Kind, Mode, SeamMode, Shape};
 
 fn dv(ui: &mut Ui, v: &mut f64, speed: f64, range: std::ops::RangeInclusive<f64>, suffix: &str) -> bool {
     ui.add(egui::DragValue::new(v).speed(speed).range(range).suffix(suffix)).changed()
@@ -78,13 +78,21 @@ impl App {
                 });
                 if ui.button("Open…").clicked() {
                     ui.close();
-                    if let Some(p) = rfd::FileDialog::new().add_filter("Design", &["json"]).pick_file() {
-                        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| Design::from_json(&t).map_err(|e| e.to_string())) {
-                            Ok(d) => { self.set_design(d); self.msg = format!("Opened {}", p.display()); self.path = Some(p); }
-                            Err(e) => self.msg = format!("Could not open: {e}"),
-                        }
-                    }
+                    if let Some(p) = rfd::FileDialog::new().add_filter("Design", &["json"]).pick_file() { self.open_path(p); }
                 }
+                ui.add_enabled_ui(!self.recent.is_empty(), |ui| {
+                    ui.menu_button("Open Recent", |ui| {
+                        let mut open = None;
+                        for r in &self.recent {
+                            let name = r.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            let dir = r.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+                            if ui.button(name).on_hover_text(format!("{dir}")).clicked() { open = Some(r.clone()); ui.close(); }
+                        }
+                        ui.separator();
+                        if ui.button("Clear list").clicked() { self.recent.clear(); ui.close(); }
+                        if let Some(p) = open { self.open_path(p); }
+                    });
+                });
                 if ui.add(egui::Button::new("Save").shortcut_text("Ctrl+S")).clicked() { ui.close(); self.save(false); }
                 if ui.add(egui::Button::new("Save As…").shortcut_text("Ctrl+Shift+S")).clicked() { ui.close(); self.save(true); }
                 ui.separator();
@@ -127,7 +135,7 @@ impl App {
                 }
             });
             ui.separator();
-            for (v, n) in [(View::Profile, "Profile"), (View::Sheets, "Sheets"), (View::Scenarios, "Scenarios")] {
+            for (v, n) in [(View::Profile, "Profile"), (View::Sheets, "Sheets"), (View::Scenarios, "Scenarios"), (View::Model, "3D")] {
                 if ui.selectable_label(self.view == v, n).clicked() { self.view = v; }
             }
             ui.separator();
@@ -181,6 +189,7 @@ impl App {
         if let Some(p) = p {
             self.sync_active(false);
             self.msg = save_text(&p, &serde_json::to_string_pretty(&self.design).unwrap_or_default());
+            self.add_recent(&p);
             self.path = Some(p);
         }
     }

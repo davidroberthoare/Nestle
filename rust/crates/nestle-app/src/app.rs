@@ -8,7 +8,7 @@ use nestle_core::Pt;
 use crate::solved::Solved;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum View { Profile = 0, Sheets = 1, Scenarios = 2 }
+pub enum View { Profile = 0, Sheets = 1, Scenarios = 2, Model = 3 }
 
 pub struct ProfileGeo { pub id: u32, pub polys: Vec<(Tri, Vec<Vec<Pt>>)> }
 
@@ -37,7 +37,7 @@ pub struct App {
     pub layers: Layers,
     pub profile: Vec<ProfileGeo>,
     pub view: View,
-    pub cams: [Option<Camera>; 3],
+    pub cams: [Option<Camera>; 4],
     pub sel: usize,
     pub drag: Option<(usize, usize)>,
     pub solved: Option<Solved>,
@@ -63,6 +63,10 @@ pub struct App {
     pub keep_drag: Option<(f64, f64)>,
     /// Selected control points (shape index, point index).
     pub floor_drag: bool,
+    /// Most recently opened/saved design files, newest first.
+    pub recent: Vec<PathBuf>,
+    pub orbit: crate::view3d::Orbit,
+    pub model: Option<Vec<crate::view3d::Solid>>,
     pub psel: Vec<(usize, usize)>,
     /// Rubber-band selection rectangle in screen space.
     pub marquee: Option<(Pos2, Pos2)>,
@@ -74,6 +78,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         cc.egui_ctx.set_visuals(egui::Visuals::light());
+        let recent: Vec<PathBuf> = cc.storage.and_then(|s| s.get_string("recent")).map(|t| t.lines().filter(|l| !l.is_empty()).map(PathBuf::from).collect()).unwrap_or_default();
         let mut design = crate::examples::example(0);
         let mut script = Script::default();
         let (mut view, mut secs, mut path) = (View::Profile, 20u64, None);
@@ -82,7 +87,7 @@ impl App {
         while i < args.len() {
             match args[i].as_str() {
                 "--open" => { i += 1; if let Some(f) = args.get(i) { if let Ok(txt) = std::fs::read_to_string(f) { if let Ok(d) = Design::from_json(&txt) { design = d; path = Some(PathBuf::from(f)); } } } }
-                "--view" => { i += 1; view = match args.get(i).map(|s| s.as_str()) { Some("sheets") => View::Sheets, Some("scenarios") => View::Scenarios, _ => View::Profile }; }
+                "--view" => { i += 1; view = match args.get(i).map(|s| s.as_str()) { Some("sheets") => View::Sheets, Some("scenarios") => View::Scenarios, Some("3d") => View::Model, _ => View::Profile }; }
                 "--secs" => { i += 1; secs = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(20); }
                 "--shot" => { i += 1; script.shot = args.get(i).map(PathBuf::from); }
                 "--run" => script.run = true,
@@ -99,19 +104,35 @@ impl App {
         if script.auto_all { set_all_auto(&mut design, true); }
         let layers = slice(&design);
         let mut app = App {
-            design, path, layers, profile: vec![], view, cams: [None; 3], sel: 0, drag: None,
+            design, path, layers, profile: vec![], view, cams: [None; 4], sel: 0, drag: None,
             solved: None, job: None, secs, finalists: 3, part_penalty: 0.001, group: 4, group_tol: 0.08, msg: "Ready".into(), cursor: None,
-            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None, svg: None, keep_drag: None, floor_drag: false, psel: vec![], marquee: None, drag_orig: vec![], drag_start: [0.0, 0.0],
+            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None, svg: None, keep_drag: None, floor_drag: false, recent, orbit: Default::default(), model: None, psel: vec![], marquee: None, drag_orig: vec![], drag_start: [0.0, 0.0],
         };
         app.rebuild_profile();
+        if let Some(p) = app.path.clone() { app.add_recent(&p); }
         app
+    }
+
+    pub fn add_recent(&mut self, p: &std::path::Path) {
+        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        self.recent.retain(|r| *r != p);
+        self.recent.insert(0, p);
+        self.recent.truncate(10);
+    }
+
+    pub fn open_path(&mut self, p: PathBuf) {
+        match std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| Design::from_json(&t).map_err(|e| e.to_string())) {
+            Ok(d) => { self.set_design(d); self.msg = format!("Opened {}", p.display()); self.add_recent(&p); self.path = Some(p); }
+            Err(e) => { self.msg = format!("Could not open {}: {e}", p.display()); self.recent.retain(|r| *r != p); }
+        }
     }
 
     pub fn set_design(&mut self, d: Design) {
         self.design = d;
         self.sel = 0;
         self.solved = None;
-        self.cams = [None; 3];
+        self.cams = [None; 4];
+        self.model = None;
         self.renaming = false;
         match self.active_idx().or(if self.design.scenarios.is_empty() { None } else { Some(0) }) {
             Some(i) => self.activate(i),
@@ -130,6 +151,7 @@ impl App {
     pub fn changed(&mut self) {
         self.layers = slice(&self.design);
         self.rebuild_profile();
+        self.model = None;
         if let Some(s) = &mut self.solved { s.stale = true; }
         self.sync_active(true);
         self.sel = self.sel.min(self.design.shapes.len().saturating_sub(1));
@@ -258,6 +280,11 @@ pub fn set_all_auto(d: &mut Design, on: bool) {
 }
 
 impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let t: Vec<String> = self.recent.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        storage.set_string("recent", t.join("\n"));
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll_job(&ctx);
@@ -277,6 +304,7 @@ impl eframe::App for App {
             View::Profile => self.view_profile(ui),
             View::Sheets => self.view_sheets(ui),
             View::Scenarios => self.view_scenarios(ui),
+            View::Model => self.view_model(ui),
         });
         self.sync_nest_cfg();
         self.delete_dialog(&ctx);

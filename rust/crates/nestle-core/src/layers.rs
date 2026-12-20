@@ -72,7 +72,12 @@ fn slab(mk: &SeamMark) -> Vec<Pt> {
 }
 
 /// Material present in one layer: union(ribbons) minus seam slabs.
-pub fn region_at(active: &[&Shape], ph: u32, p: &Params) -> Vec<Piece> {
+pub fn region_at(active: &[&Shape], ph: u32, p: &Params) -> Vec<Piece> { region_core(active, ph, p, true) }
+
+/// The shapes' material with no seams cut (floor trim still applied): what the finished piece looks like.
+pub fn solid_region(active: &[&Shape], p: &Params) -> Vec<Piece> { region_core(active, 0, p, false) }
+
+fn region_core(active: &[&Shape], ph: u32, p: &Params, seams: bool) -> Vec<Piece> {
     // Iterative union (subject = accumulated result, clip = next ribbon) so one ribbon's hole
     // never erases another ribbon that happens to sit inside it.
     let mut acc: Contours = Vec::new();
@@ -80,7 +85,7 @@ pub fn region_at(active: &[&Shape], ph: u32, p: &Params) -> Vec<Piece> {
     for s in active {
         let rib = flatten_shapes(ribbon_outline(s));
         acc = if acc.is_empty() { rib } else { flatten_shapes(acc.overlay(&rib, OverlayRule::Union, FillRule::NonZero)) };
-        for mk in seam_marks(s, ph, p) { cuts.push(slab(&mk)); }
+        if seams { for mk in seam_marks(s, ph, p) { cuts.push(slab(&mk)); } }
     }
     if acc.is_empty() { return vec![]; }
     if let Some(fy) = p.floor {
