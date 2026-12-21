@@ -1,6 +1,6 @@
 # Nestle
 
-A desktop tool for designing bent-lamination table legs and coffee tables.
+A desktop tool for designing bent-lamination coffee tables and other shapes.
 
 You draw one or more 2-D side profiles (ribbons of constant thickness). Nestle extrudes them across the table
 width, slices that into plywood layers, splits each layer into pieces with staggered seams, and nests the
