@@ -8,6 +8,11 @@ pieces onto sheets with as little waste as it can.
 
 It is a hobby project and still rough in places. Check your parts before cutting.
 
+<img width="3838" height="2008" alt="image" src="https://github.com/user-attachments/assets/b2d06358-8e1d-4580-82ea-32f429ddc225" />
+<img width="2474" height="1840" alt="image" src="https://github.com/user-attachments/assets/f59caf24-87cc-4a65-ae44-3b33350c9ebb" />
+<img width="2472" height="1838" alt="image" src="https://github.com/user-attachments/assets/2a6ffb2e-c545-4882-b782-a631d2eb9a20" />
+
+
 ## Install
 
 Download from the [Releases page](https://github.com/davidroberthoare/Nestle/releases/latest). (Until the first
