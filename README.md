@@ -91,3 +91,21 @@ To build a `.deb` on your own machine, run `packaging/build-deb.sh`.
 | `rust/crates/nestle-update` | update check and install |
 
 Releases are described in [docs/releasing.md](docs/releasing.md).
+
+## Thanks
+
+Nestle stands on other people's open-source work. Thank you to the authors and contributors of:
+
+| Project | What Nestle uses it for | License |
+| --- | --- | --- |
+| [sparrow](https://github.com/JeroenGar/sparrow) by Jeroen Gardeyn | the nesting optimizer | MIT |
+| [jagua-rs](https://github.com/JeroenGar/jagua-rs) by Jeroen Gardeyn | collision detection behind the nesting | MPL-2.0 |
+| [egui / eframe](https://github.com/emilk/egui) by Emil Ernerfeldt and contributors | the desktop interface | MIT or Apache-2.0 |
+| [iOverlay](https://github.com/iShape-Rust/iOverlay) | merging and cutting polygons | MIT or Apache-2.0 |
+| [earcutr](https://github.com/frewsxcv/earcutr) | filling polygons on screen | ISC |
+| [rfd](https://github.com/PolyMeilex/rfd) | native file dialogs | MIT |
+| [Serde](https://github.com/serde-rs/serde) | design files | MIT or Apache-2.0 |
+| [clap](https://github.com/clap-rs/clap) | the command line | MIT or Apache-2.0 |
+| [minisign-verify](https://github.com/jedisct1/rust-minisign-verify), [ureq](https://github.com/algesten/ureq) and [self-replace](https://github.com/mitsuhiko/self-replace) | signed updates | MIT; MIT or Apache-2.0; Apache-2.0 |
+
+And to the [Rust](https://www.rust-lang.org) project and the many smaller crates listed in the `Cargo.toml` files.
