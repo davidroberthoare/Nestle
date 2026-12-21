@@ -24,7 +24,7 @@ Priority: optional
 Architecture: $ARCH
 Installed-Size: $SIZE
 Depends: libc6, libgcc-s1
-Recommends: libgl1, libxkbcommon0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, xdg-desktop-portal | zenity
+Recommends: libgl1, libxkbcommon0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, xdg-desktop-portal | zenity, pkexec | policykit-1
 Maintainer: Nestle <noreply@example.com>
 Description: Bent-lamination table planner
  Draw one side profile, slice it into plywood layers and nest the parts onto

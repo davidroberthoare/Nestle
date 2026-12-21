@@ -20,7 +20,7 @@ release is published, [build from source](#build-from-source).)
 - **macOS:** open the `.dmg` and drag Nestle into Applications. The app isn't notarised: the first time,
   right-click it and choose **Open**, or allow it under **System Settings > Privacy & Security**.
 
-The app can check for updates and install them (see [updates](docs/releasing.md#how-updating-works)).
+The app can check for updates and install them (a `.deb` install asks for your password) (see [updates](docs/releasing.md#how-updating-works)).
 
 ## Using it
 

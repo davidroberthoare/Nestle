@@ -7,13 +7,14 @@ use nestle_update::{CheckError, Outcome, Release, CURRENT_VERSION};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 struct Progress {
     done: AtomicU64,
     total: AtomicU64,
     cancel: AtomicBool,
+    stage: Mutex<String>,
 }
 
 pub struct Updater {
@@ -129,7 +130,10 @@ impl Updater {
                 progress.total.store(total.unwrap_or(0), Ordering::Relaxed);
                 ctx.request_repaint();
             };
-            let _ = tx.send(install::install_update(&release, &exe, &|_| {}, &report, &progress.cancel));
+            let _ = tx.send(install::install_update(&release, &exe, &|text| {
+                if let Ok(mut s) = progress.stage.lock() { *s = text.to_string(); }
+                ctx.request_repaint();
+            }, &report, &progress.cancel));
             ctx.request_repaint();
         });
     }
@@ -160,6 +164,7 @@ impl App {
             }
             if !u.status.is_empty() { ui.add_space(4.0); ui.label(&u.status); }
             if u.installing.is_some() {
+                if let Ok(s) = u.progress.stage.lock() { if !s.is_empty() { u.status = s.clone(); } }
                 let (done, total) = (u.progress.done.load(Ordering::Relaxed), u.progress.total.load(Ordering::Relaxed));
                 if total > 0 { ui.add(egui::ProgressBar::new(done as f32 / total as f32).show_percentage()); } else { ui.spinner(); }
             }

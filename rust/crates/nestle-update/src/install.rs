@@ -191,7 +191,74 @@ pub fn plan_for(release: &Release, archive_name: Option<&str>) -> Result<Plan, I
 
 /// Can this release be installed from inside the app on this system?
 pub fn can_install(release: &Release) -> bool {
-    has_public_key() && plan_for(release, platform_archive_name()).is_ok()
+    let deb = std::env::current_exe().is_ok_and(|exe| is_deb_install(&exe));
+    has_public_key() && plan_for(release, Some(archive_name_for(release, deb).as_str()).filter(|n| !n.is_empty())).is_ok()
+}
+
+// ---- Package (.deb) installs -----------------------------------------------------------
+
+/// The package the release workflow builds (see `packaging/build-deb.sh`).
+pub fn deb_name(release: &Release) -> String {
+    format!("nestle_{}_amd64.deb", release.version)
+}
+
+/// Which download suits this install: the package for a package install, else the platform archive
+/// (empty when there is none for this kind of computer).
+fn archive_name_for(release: &Release, deb: bool) -> String {
+    if deb { deb_name(release) } else { platform_archive_name().unwrap_or_default().to_string() }
+}
+
+/// Does dpkg's file list for our package (`list`) claim `exe`?
+fn list_owns(list: &str, exe: &Path) -> bool {
+    list.lines().any(|line| Path::new(line) == exe)
+}
+
+/// Was the running program installed by the `nestle` package? Then it lives in a root-owned folder and
+/// must be updated by the package manager.
+pub fn is_deb_install(exe: &Path) -> bool {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return false;
+    }
+    ["/var/lib/dpkg/info/nestle.list", "/var/lib/dpkg/info/nestle:amd64.list"]
+        .iter()
+        .any(|p| fs::read_to_string(p).is_ok_and(|list| list_owns(&list, exe)))
+}
+
+/// Run `dpkg -i` as administrator: `pkexec` shows the desktop's password prompt. Returns the exit code.
+fn pkexec_dpkg(package: &Path) -> std::io::Result<Option<i32>> {
+    Ok(std::process::Command::new("pkexec").arg("dpkg").arg("-i").arg(package).status()?.code())
+}
+
+/// Save the verified package in a private folder and hand it to `run`. The folder is removed afterwards,
+/// except when the install could not be run, so that it can be done by hand.
+fn install_deb(
+    bytes: &[u8],
+    name: &str,
+    dir: &Path,
+    run: &dyn Fn(&Path) -> std::io::Result<Option<i32>>,
+) -> Result<(), InstallError> {
+    // `create_dir` (not `_all`) fails if something is already there, so nobody else's folder is used.
+    fs::create_dir(dir).map_err(io)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(io)?;
+    }
+    let package = dir.join(name);
+    fs::write(&package, bytes).map_err(io)?;
+    let by_hand = |why: String| InstallError::Io(format!("{why}. To install it yourself: sudo apt install {}", package.display()));
+    let result = match run(&package) {
+        Ok(Some(0)) => Ok(()),
+        // pkexec: 126 = the prompt was dismissed, 127 = not authorised
+        Ok(Some(126)) => Err(InstallError::Cancelled),
+        Ok(Some(127)) => Err(by_hand("Permission was not granted".into())),
+        Ok(code) => Err(by_hand(format!("The package manager failed (exit code {})", code.map_or("unknown".into(), |c| c.to_string())))),
+        Err(e) => Err(by_hand(format!("Could not ask for administrator rights ({e})"))),
+    };
+    if matches!(result, Ok(()) | Err(InstallError::Cancelled)) {
+        let _ = fs::remove_dir_all(dir);
+    }
+    result
 }
 
 // ---- Downloading -------------------------------------------------------------------
@@ -547,6 +614,18 @@ pub fn install_update(
     progress: &dyn Fn(u64, Option<u64>),
     cancel: &AtomicBool,
 ) -> Result<Installed, InstallError> {
+    if is_deb_install(current_exe) {
+        let plan = plan_for(release, Some(&deb_name(release)))?;
+        let package = download_verified(&plan, stage, progress, cancel)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(InstallError::Cancelled);
+        }
+        stage("Waiting for your password, then installing…");
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("nestle-update-{}-{unique}", std::process::id()));
+        install_deb(&package, &plan.archive.name, &dir, &pkexec_dpkg)?;
+        return Ok(Installed { restart_path: current_exe.to_path_buf() });
+    }
     let plan = plan_for(release, platform_archive_name())?;
     let layout = Layout::detect(current_exe);
     let dir = layout.install_dir();
@@ -872,6 +951,40 @@ mod tests {
         let root = scratch("ro");
         assert!(can_write_to(&root));
         assert!(!can_write_to(&root.join("does-not-exist")));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_package_install_is_recognised_from_dpkgs_file_list() {
+        let list = "/.\n/usr\n/usr/bin\n/usr/bin/nestle\n/usr/bin/nestle-app\n";
+        assert!(list_owns(list, Path::new("/usr/bin/nestle-app")));
+        assert!(!list_owns(list, Path::new("/home/me/nestle/nestle-app")));
+    }
+
+    #[test]
+    fn a_package_install_downloads_the_deb() {
+        let release = release_with(&[]);
+        assert_eq!(archive_name_for(&release, true), format!("nestle_{}_amd64.deb", release.version));
+    }
+
+    #[test]
+    fn the_package_is_handed_over_and_cleaned_up() {
+        let root = scratch("deb");
+        let ok = root.join("ok");
+        install_deb(b"deb", "n.deb", &ok, &|p| {
+            assert_eq!(fs::read(p).unwrap(), b"deb");
+            Ok(Some(0))
+        })
+        .unwrap();
+        assert!(!ok.exists());
+        let dismissed = root.join("dismissed");
+        assert!(matches!(install_deb(b"deb", "n.deb", &dismissed, &|_| Ok(Some(126))), Err(InstallError::Cancelled)));
+        assert!(!dismissed.exists());
+        let failed = root.join("failed");
+        let error = install_deb(b"deb", "n.deb", &failed, &|_| Ok(Some(1))).unwrap_err();
+        assert!(error.to_string().contains("sudo apt install"), "{error}");
+        assert!(failed.join("n.deb").is_file(), "kept so it can be installed by hand");
+        assert!(install_deb(b"deb", "n.deb", &failed, &|_| Ok(Some(0))).is_err(), "an existing folder is refused");
         let _ = fs::remove_dir_all(root);
     }
 }

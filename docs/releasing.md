@@ -31,7 +31,7 @@ existing tag from the Actions tab. To withdraw a release, delete it and its tag.
 | File | For |
 | --- | --- |
 | `nestle-linux-x86_64.tar.gz` | Linux, and what the in-app updater installs |
-| `nestle_X.Y.Z_amd64.deb` | Debian, Ubuntu, Mint |
+| `nestle_X.Y.Z_amd64.deb` | Debian, Ubuntu, Mint (also what a `.deb` install updates from) |
 | `nestle-windows-x86_64.zip` | Windows |
 | `nestle-macos-universal.dmg` / `.zip` | macOS (Intel and Apple silicon); the zip is for the updater |
 | `SHA256SUMS`, `SHA256SUMS.minisig` | signed checksums |
@@ -42,5 +42,6 @@ The app asks GitHub for the latest release at most once a day (switch off under 
 **File > Check for updates**. It sends nothing about you or your designs. **Download and install** fetches the
 platform's archive, checks the signature and checksum, replaces the program and offers to restart.
 
-A copy the account can't write to (such as the `.deb` install in `/usr/bin`) can't replace itself; the app
-says so, and you install the new `.deb` from the release page.
+A `.deb` install is updated through the package manager: the app downloads the new `.deb`, verifies it the
+same way, and runs `pkexec dpkg -i`, which asks for your password. Any other copy that the account can't write
+to can't replace itself; the app says so, and you download the new version from the release page.
