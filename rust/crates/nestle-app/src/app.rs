@@ -63,6 +63,7 @@ pub struct App {
     pub keep_drag: Option<(f64, f64)>,
     /// Selected control points (shape index, point index).
     pub floor_drag: bool,
+    pub updater: crate::update::Updater,
     /// Most recently opened/saved design files, newest first.
     pub recent: Vec<PathBuf>,
     pub orbit: crate::view3d::Orbit,
@@ -106,7 +107,7 @@ impl App {
         let mut app = App {
             design, path, layers, profile: vec![], view, cams: [None; 4], sel: 0, drag: None,
             solved: None, job: None, secs, finalists: 3, part_penalty: 0.001, group: 4, group_tol: 0.08, msg: "Ready".into(), cursor: None,
-            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None, svg: None, keep_drag: None, floor_drag: false, recent, orbit: Default::default(), model: None, psel: vec![], marquee: None, drag_orig: vec![], drag_start: [0.0, 0.0],
+            show_seams: true, seam_drag: None, show_center: true, script, frame: 0, renaming: false, confirm_delete: None, svg: None, keep_drag: None, floor_drag: false, updater: crate::update::Updater::load(cc.storage), recent, orbit: Default::default(), model: None, psel: vec![], marquee: None, drag_orig: vec![], drag_start: [0.0, 0.0],
         };
         app.rebuild_profile();
         if let Some(p) = app.path.clone() { app.add_recent(&p); }
@@ -283,6 +284,7 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let t: Vec<String> = self.recent.iter().map(|p| p.to_string_lossy().into_owned()).collect();
         storage.set_string("recent", t.join("\n"));
+        self.updater.store(storage);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -309,6 +311,10 @@ impl eframe::App for App {
         self.sync_nest_cfg();
         self.delete_dialog(&ctx);
         self.svg_dialog(&ctx);
+        // no network for scripted (screenshot) runs or development builds
+        let may_check = self.script.shot.is_none() && !cfg!(debug_assertions);
+        self.updater.tick(&ctx, may_check);
+        self.update_dialog(&ctx);
         let (save_as, save) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S), i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)));
         if save_as { self.save(true); } else if save { self.save(false); }
         self.busy_overlay(&ctx);

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nestle
+GenericName=Bent-lamination planner
+Comment=Plan and nest plywood layers for bent-lamination table legs
+Exec=nestle-app %f
+Icon=nestle
+Terminal=false
+Categories=Graphics;Engineering;
+MimeType=application/json;
+StartupWMClass=nestle

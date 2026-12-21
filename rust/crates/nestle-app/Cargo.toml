@@ -10,6 +10,7 @@ path = "src/main.rs"
 [dependencies]
 nestle-core = { path = "../nestle-core" }
 nestle-nest = { path = "../nestle-nest" }
+nestle-update = { path = "../nestle-update" }
 eframe = { version = "0.38", features = ["persistence"] }
 earcutr = "0.4"
 rfd = "0.18"

@@ -133,6 +133,9 @@ impl App {
                         }
                     }
                 }
+                ui.separator();
+                if ui.button("Check for updates…").clicked() { ui.close(); self.updater.check(ui.ctx(), true); }
+                ui.checkbox(&mut self.updater.auto, "Check automatically once a day");
             });
             ui.separator();
             for (v, n) in [(View::Profile, "Profile"), (View::Sheets, "Sheets"), (View::Scenarios, "Scenarios"), (View::Model, "3D")] {
@@ -149,6 +152,7 @@ impl App {
                 }
                 ui.add(egui::DragValue::new(&mut self.secs).range(3..=600).suffix(" s")).on_hover_text("Time budget for each full nest");
                 ui.label("Time per nest");
+                self.updater.badge(ui);
                 ui.menu_button("Options ▾", |ui| {
                     let mut on = self.group >= 2;
                     if ui.checkbox(&mut on, "Group identical parts").on_hover_text("Stack copies of the same part together (straights in blocks, similar curves nested). Easier to cut, label and track. Used whenever it costs no more than the tolerance in extra sheets.").changed() {

@@ -1,0 +1,206 @@
+name: Release
+
+# Make a release: bump `version` in rust/Cargo.toml, add a "## vX.Y.Z" section at the top of
+# docs/RELEASE_NOTES.md, commit, then `git tag vX.Y.Z && git push origin main vX.Y.Z`. See docs/releasing.md.
+# Third-party actions are pinned to full commit SHAs and release builds use no cache, because this signs
+# what it builds.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  check:
+    name: Check version, notes and signing key
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - id: v
+        run: |
+          version=$(scripts/workspace-version.sh)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match version $version in rust/Cargo.toml"; exit 1
+          fi
+          if ! grep -q "^## v$version\b" docs/RELEASE_NOTES.md; then
+            echo "::error::docs/RELEASE_NOTES.md has no '## v$version' section"; exit 1
+          fi
+          if grep -q placeholder rust/crates/nestle-update/update-public-key.pub; then
+            echo "::error::No update signing key yet: run scripts/setup-update-key.sh and commit the result"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (x86_64)
+    needs: check
+    # An older Ubuntu on purpose: a binary needs at least the glibc it was built with.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Build and test
+        working-directory: rust
+        run: |
+          cargo build --release --workspace
+          cargo test --release --workspace
+      - name: Package (.tar.gz and .deb)
+        run: |
+          PKG=nestle-linux-x86_64
+          mkdir -p $PKG
+          cp rust/target/release/nestle-app rust/target/release/nestle $PKG/
+          cp README.md packaging/nestle.desktop $PKG/
+          (cd rust && NESTLE_ICON_OUT="$GITHUB_WORKSPACE/$PKG/nestle.png" cargo test --release -q -p nestle-app dump_icon)
+          tar czf $PKG.tar.gz $PKG
+          packaging/build-deb.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux
+          path: |
+            nestle-linux-x86_64.tar.gz
+            dist/*.deb
+
+  build-windows:
+    name: Build Windows (x86_64)
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Build and test
+        working-directory: rust
+        run: |
+          cargo build --release --workspace
+          cargo test --release --workspace
+      - name: Package
+        shell: pwsh
+        run: |
+          $PKG = "nestle-windows-x86_64"
+          New-Item -ItemType Directory -Path $PKG
+          Copy-Item rust\target\release\nestle-app.exe, rust\target\release\nestle.exe, README.md $PKG\
+          Compress-Archive -Path $PKG -DestinationPath "$PKG.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows
+          path: nestle-windows-x86_64.zip
+
+  build-macos:
+    name: Build macOS (universal)
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - name: Test
+        working-directory: rust
+        run: cargo test --release --workspace
+      - name: Build both architectures
+        working-directory: rust
+        run: |
+          cargo build --release --workspace --target x86_64-apple-darwin
+          cargo build --release --workspace --target aarch64-apple-darwin
+      - name: Package
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          PKG=nestle-macos-universal
+          APP=$PKG/Nestle.app
+          mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
+          for bin in nestle-app nestle; do
+            lipo -create -output $PKG/$bin \
+              rust/target/x86_64-apple-darwin/release/$bin \
+              rust/target/aarch64-apple-darwin/release/$bin
+          done
+          mv $PKG/nestle-app $APP/Contents/MacOS/nestle-app
+          sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist.in > $APP/Contents/Info.plist
+          (cd rust && NESTLE_ICON_SIZE=1024 NESTLE_ICON_OUT="$GITHUB_WORKSPACE/icon-1024.png" cargo test --release -q -p nestle-app dump_icon)
+          ICONSET=Nestle.iconset
+          mkdir $ICONSET
+          for size in 16 32 128 256 512; do
+            sips -z $size $size icon-1024.png --out $ICONSET/icon_${size}x${size}.png
+            sips -z $((size*2)) $((size*2)) icon-1024.png --out $ICONSET/icon_${size}x${size}@2x.png
+          done
+          iconutil -c icns $ICONSET -o $APP/Contents/Resources/Nestle.icns
+          # Ad hoc signature (not notarised): Apple Silicon refuses to run unsigned code.
+          codesign --force --deep -s - $APP
+          cp README.md $PKG/
+          # The zip is what the in-app updater installs; the disk image is for people.
+          ditto -c -k --keepParent $PKG $PKG.zip
+          mkdir dmg-root
+          cp -R $APP dmg-root/
+          cp README.md dmg-root/
+          ln -s /Applications dmg-root/Applications
+          hdiutil create -volname Nestle -srcfolder dmg-root -ov -format UDZO $PKG.dmg
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos
+          path: |
+            nestle-macos-universal.zip
+            nestle-macos-universal.dmg
+
+  release:
+    name: Publish the GitHub release
+    needs: [check, build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Checksums and notes
+        run: |
+          mkdir out
+          cp linux/*.tar.gz linux/dist/*.deb windows/*.zip macos/*.zip macos/*.dmg out/
+          (cd out && sha256sum * > SHA256SUMS)
+          cat out/SHA256SUMS
+          scripts/release-notes.sh > RELEASE_BODY.md
+      - name: Sign the checksums
+        # The app installs an update only if SHA256SUMS is signed by this key and the archive matches it.
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then echo "::error::The UPDATE_SIGNING_KEY secret is not set"; exit 1; fi
+          sudo apt-get update && sudo apt-get install -y minisign
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$RUNNER_TEMP/update.key"
+          minisign -S -s "$RUNNER_TEMP/update.key" -m out/SHA256SUMS -x out/SHA256SUMS.minisig -t "Nestle $TAG"
+          rm -f "$RUNNER_TEMP/update.key"
+          # The committed public key must verify what was just signed.
+          minisign -V -p rust/crates/nestle-update/update-public-key.pub -m out/SHA256SUMS -x out/SHA256SUMS.minisig
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Nestle ${{ env.TAG }}
+          body_path: RELEASE_BODY.md
+          files: out/*
+          draft: false
+          prerelease: false

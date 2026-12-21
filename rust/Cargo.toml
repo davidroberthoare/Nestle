@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nestle-core", "crates/nestle-nest", "crates/nestle-cli", "crates/nestle-app"]
+members = ["crates/nestle-core", "crates/nestle-nest", "crates/nestle-cli", "crates/nestle-app", "crates/nestle-update"]
 
 [workspace.package]
 edition = "2021"

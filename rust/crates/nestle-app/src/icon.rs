@@ -49,10 +49,11 @@ mod tests {
     #[test]
     fn dump_icon() {
         if let Ok(p) = std::env::var("NESTLE_ICON_OUT") {
+            let size: u32 = std::env::var("NESTLE_ICON_SIZE").ok().and_then(|v| v.parse().ok()).unwrap_or(256);
             let f = std::fs::File::create(p).unwrap();
-            let mut e = png::Encoder::new(std::io::BufWriter::new(f), 256, 256);
+            let mut e = png::Encoder::new(std::io::BufWriter::new(f), size, size);
             e.set_color(png::ColorType::Rgba); e.set_depth(png::BitDepth::Eight);
-            e.write_header().unwrap().write_image_data(&super::rgba(256)).unwrap();
+            e.write_header().unwrap().write_image_data(&super::rgba(size)).unwrap();
         }
     }
 }

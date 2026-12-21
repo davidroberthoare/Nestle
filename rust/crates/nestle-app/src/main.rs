@@ -1,3 +1,6 @@
+// Release builds on Windows: no console window behind the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod canvas;
 mod examples;
@@ -6,6 +9,7 @@ mod jobs;
 mod panels;
 mod scenarios;
 mod solved;
+mod update;
 mod view3d;
 mod views;
 

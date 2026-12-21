@@ -1,14 +1,88 @@
 # Nestle
 
-A small hobby utility for designing bent-lamination coffee tables.
+A desktop tool for designing bent-lamination table legs and coffee tables.
 
-You draw one 2-D side profile (a ribbon of constant thickness). Nestle splits it into plywood pieces, then nests and lays them out on sheets with as little waste as it can. It can also try settings automatically and save named scenarios to compare.
+You draw one or more 2-D side profiles (ribbons of constant thickness). Nestle extrudes them across the table
+width, slices that into plywood layers, splits each layer into pieces with staggered seams, and nests the
+pieces onto sheets with as little waste as it can.
 
-**Work in progress.** It is rough and changing.
+It is a hobby project and still rough in places. Check your parts before cutting.
 
-Code is in [`rust/`](rust/) (egui app plus a CLI). To run it:
+## Install
 
+Download from the [Releases page](https://github.com/davidroberthoare/Nestle/releases/latest). (Until the first
+release is published, [build from source](#build-from-source).)
+
+- **Debian / Ubuntu / Mint:** `sudo apt install ./nestle_*_amd64.deb`
+- **Other Linux:** unpack `nestle-linux-x86_64.tar.gz` and run `nestle-app`.
+- **Windows:** unzip `nestle-windows-x86_64.zip` and run `nestle-app.exe`. The build isn't code-signed, so
+  SmartScreen may warn: choose **More info > Run anyway**.
+- **macOS:** open the `.dmg` and drag Nestle into Applications. The app isn't notarised: the first time,
+  right-click it and choose **Open**, or allow it under **System Settings > Privacy & Security**.
+
+The app can check for updates and install them (see [updates](docs/releasing.md#how-updating-works)).
+
+## Using it
+
+1. **Table and sheet:** set the table width, ply thickness and sheet size in the left panel.
+2. **Draw the profile** in the **Profile** view, start from **File > New from example**, or use
+   **File > Import SVG path as ribbon**. Set corner style, bend radius and wall thickness per ribbon.
+   Overlapping ribbons are merged before slicing.
+3. **Floor** (optional): **Trim at floor** cuts everything below a line, so all feet are flat and level.
+4. **Seams:** pick a layout per ribbon (even, at bends, mid-straights, or manual), or leave it on Auto. No-seam
+   zones keep automatic seams out of chosen stretches.
+5. **Nest:** press **Nest** (or **Optimize & Nest** when settings are Auto). **Time per nest** and
+   **Options** control the search.
+6. **Review:** **Sheets** shows the layout, **3D** the finished shape, and **Scenarios** compares saved variants.
+7. **Export** sheets as SVG or DXF from the **File** menu.
+
+### Profile view controls
+
+| Action | Control |
+| --- | --- |
+| Move points | drag (box-select or Shift/Ctrl+click for several) |
+| Add / remove a point | double-click / right-click or Delete |
+| Pan / zoom | Space+drag or middle-drag / wheel |
+| Add a manual seam | Shift+click on the ribbon |
+| Paint a no-seam zone | Ctrl+Shift+drag along the ribbon |
+| Move the floor | drag the floor line |
+
+Save with Ctrl+S, Save As with Ctrl+Shift+S.
+
+## Command line
+
+`nestle` runs the same engine without a window. `nestle --help` lists the commands, for example:
+
+```sh
+nestle optimize table.json --auto-seam --auto-rot --time 20
 ```
+
+## Build from source
+
+You need a recent stable [Rust](https://rustup.rs). On Linux also:
+
+```sh
+sudo apt install libgtk-3-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+```
+
+Then:
+
+```sh
 cd rust
 cargo run --release -p nestle-app
+cargo test --release
 ```
+
+To build a `.deb` on your own machine, run `packaging/build-deb.sh`.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `rust/crates/nestle-core` | design model, seams, slicing, SVG import, export |
+| `rust/crates/nestle-nest` | nesting and the optimizer (built on [sparrow](https://github.com/JeroenGar/sparrow)) |
+| `rust/crates/nestle-app` | the desktop app (egui) |
+| `rust/crates/nestle-cli` | the command-line tool |
+| `rust/crates/nestle-update` | update check and install |
+
+Releases are described in [docs/releasing.md](docs/releasing.md).
