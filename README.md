@@ -109,3 +109,7 @@ Nestle stands on other people's open-source work. Thank you to the authors and c
 | [minisign-verify](https://github.com/jedisct1/rust-minisign-verify), [ureq](https://github.com/algesten/ureq) and [self-replace](https://github.com/mitsuhiko/self-replace) | signed updates | MIT; MIT or Apache-2.0; Apache-2.0 |
 
 And to the [Rust](https://www.rust-lang.org) project and the many smaller crates listed in the `Cargo.toml` files.
+
+## License
+
+Nestle is released under the [MIT License](LICENSE). The projects above keep their own licenses.
